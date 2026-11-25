@@ -13,7 +13,6 @@ namespace RiftRail
         [SerializeField, Min(0.1f)] private float runSpeed = 6f;
         [SerializeField, Min(0.1f)] private float jumpSpeed = 8.5f;
         [SerializeField, Min(0.1f)] private float railGravity = 24f;
-        [SerializeField, Min(0f)] private float flipDuration = 0.12f;
         [SerializeField, Min(0.1f)] private float slideDuration = 0.6f;
         [SerializeField, Min(1f)] private float slideSpeedMultiplier = 1.18f;
         [SerializeField, Range(0.3f, 0.9f)] private float slideHeight = 0.8f;
@@ -30,23 +29,16 @@ namespace RiftRail
         private InputActionMap actions;
         private InputAction startAction;
         private InputAction jumpAction;
-        private InputAction flipAction;
         private InputAction restartAction;
         private InputAction slideAction;
         private Vector3 startPosition;
-        private bool underneath;
-        private bool flipRequested;
         private float jumpDeadline;
-        private bool animatingFlip;
         private bool sliding;
         private bool slideRequested;
         private float slideEndsAt;
         private float slideRequestDeadline;
         private float standingHeight;
         private Vector3 standingCenter;
-        private float flipStartedAt;
-        private float flipFromY;
-        private Quaternion flipFromRotation;
         private float flightRemaining;
         private float flightLandingX;
         private Vector3 visualBaseScale;
@@ -57,16 +49,12 @@ namespace RiftRail
 
         public RunPhase Phase { get; private set; }
         public string Failure { get; private set; }
-        public bool IsUnderneath => underneath;
         public bool IsFlying { get; private set; }
         public bool IsSliding => sliding;
         public float RunSpeed => runSpeed;
         public float TrackY => body.position.y;
         public float TrackX => body.position.x;
         public int Distance => Mathf.Max(0, Mathf.FloorToInt(TrackX - startPosition.x));
-
-        private Vector3 AwayFromRail => underneath ? Vector3.down : Vector3.up;
-        private Quaternion SideRotation => underneath ? Quaternion.Euler(180f, 0f, 0f) : Quaternion.identity;
 
         private void Awake()
         {
@@ -81,7 +69,6 @@ namespace RiftRail
             actions = inputActions.FindActionMap("Runner", throwIfNotFound: true);
             startAction = actions.FindAction("Start", throwIfNotFound: true);
             jumpAction = actions.FindAction("Jump", throwIfNotFound: true);
-            flipAction = actions.FindAction("Flip", throwIfNotFound: true);
             restartAction = actions.FindAction("Restart", throwIfNotFound: true);
             slideAction = actions.FindAction("Slide", throwIfNotFound: true);
             ResetRun();
@@ -91,7 +78,6 @@ namespace RiftRail
         {
             startAction.performed += StartRun;
             jumpAction.performed += QueueJump;
-            flipAction.performed += QueueFlip;
             restartAction.performed += RestartRun;
             slideAction.performed += QueueSlide;
             actions.Enable();
@@ -102,7 +88,6 @@ namespace RiftRail
             actions.Disable();
             startAction.performed -= StartRun;
             jumpAction.performed -= QueueJump;
-            flipAction.performed -= QueueFlip;
             restartAction.performed -= RestartRun;
             slideAction.performed -= QueueSlide;
         }
@@ -123,12 +108,6 @@ namespace RiftRail
         {
             if (Phase == RunPhase.Running && !IsFlying)
                 jumpDeadline = Time.time + 0.10f;
-        }
-
-        private void QueueFlip(InputAction.CallbackContext _)
-        {
-            if (Phase == RunPhase.Running && !IsFlying)
-                flipRequested = true;
         }
 
         private void QueueSlide(InputAction.CallbackContext _)
@@ -152,10 +131,7 @@ namespace RiftRail
             slideRequestDeadline = 0f;
             RestoreStandingShape();
             body.position = startPosition;
-            underneath = false;
-            animatingFlip = false;
             visuals.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
-            flipRequested = false;
             jumpDeadline = float.NegativeInfinity;
             Failure = string.Empty;
             runCycle = 0f;
@@ -176,8 +152,7 @@ namespace RiftRail
                 return;
             }
 
-            Vector3 away = AwayFromRail;
-            if (Vector3.Dot(body.position, away) <= 0f)
+            if (body.position.y < 0f)
             {
                 EndRun(RunPhase.Failed, "掉下轨道");
                 return;
@@ -195,14 +170,14 @@ namespace RiftRail
                     slideVelocity.x = runSpeed * slideSpeedMultiplier;
                     slideVelocity.z = 0f;
                     body.linearVelocity = slideVelocity;
-                    body.AddForce(-away * railGravity, ForceMode.Acceleration);
+                    body.AddForce(Vector3.down * railGravity, ForceMode.Acceleration);
                     return;
                 }
             }
 
             bool wantsSlide = slideRequested && Time.time <= slideRequestDeadline;
             slideRequested = false;
-            if (wantsSlide && TryGetSupport(away, out _))
+            if (wantsSlide && TryGetSupport(out _))
             {
                 BeginSlide();
                 Vector3 slideStart = body.linearVelocity;
@@ -212,31 +187,19 @@ namespace RiftRail
                 return;
             }
 
-            bool wantsFlip = flipRequested;
-            flipRequested = false;
             Vector3 velocity = body.linearVelocity;
             bool wantsJump = Time.time <= jumpDeadline;
-            if ((wantsFlip || wantsJump) && TryGetSupport(away, out RaycastHit support))
+            if (wantsJump && TryGetSupport(out _))
             {
-                if (wantsFlip && TryFlip(support))
-                {
-                    jumpDeadline = float.NegativeInfinity;
-                    body.linearVelocity = Vector3.right * runSpeed;
-                    return;
-                }
-
-                if (wantsJump)
-                {
-                    jumpDeadline = float.NegativeInfinity;
-                    velocity.y = away.y * jumpSpeed;
-                    RunnerFeedback.Jump();
-                }
+                jumpDeadline = float.NegativeInfinity;
+                velocity.y = jumpSpeed;
+                RunnerFeedback.Jump();
             }
 
             velocity.x = runSpeed;
             velocity.z = 0f;
             body.linearVelocity = velocity;
-            body.AddForce(-away * railGravity, ForceMode.Acceleration);
+            body.AddForce(Vector3.down * railGravity, ForceMode.Acceleration);
         }
 
         public void FailBossAttack()
@@ -258,9 +221,6 @@ namespace RiftRail
             runCycle = 0f;
             landingSquash = 0f;
             visuals.localScale = visualBaseScale;
-            underneath = false;
-            animatingFlip = false;
-            flipRequested = false;
             jumpDeadline = float.NegativeInfinity;
             visuals.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
             body.position = new Vector3(position.x, 2.6f, 0f);
@@ -285,60 +245,19 @@ namespace RiftRail
             body.MovePosition(new Vector3(position.x + runSpeed * step, y, 0f));
         }
 
-        private bool TryGetSupport(Vector3 away, out RaycastHit hit)
+        private bool TryGetSupport(out RaycastHit hit)
         {
             hit = default;
-            if (Vector3.Dot(body.linearVelocity, away) > 0.05f)
+            if (body.linearVelocity.y > 0.05f)
                 return false;
 
             float halfHeight = capsule.height * 0.5f;
             float probeRadius = capsule.radius * 0.8f;
-            Vector3 foot = body.position + capsule.center - away * (halfHeight - capsule.radius);
+            Vector3 foot = body.position + capsule.center - Vector3.up * (halfHeight - capsule.radius);
             float reach = capsule.radius - probeRadius + 0.10f;
-            return Physics.SphereCast(foot, probeRadius, -away, out hit, reach, railMask, QueryTriggerInteraction.Ignore)
-                && Vector3.Dot(hit.normal, away) > 0.7f;
-        }
-
-        private bool TryFlip(RaycastHit support)
-        {
-            Bounds rail = support.collider.bounds;
-            Vector3 destination = body.position;
-            if (animatingFlip || sliding)
-                return false;
-
-            float halfHeight = capsule.height * 0.5f;
-            float railFace = underneath ? rail.min.y : rail.max.y;
-            const float contactTolerance = 0.012f;
-            if (Mathf.Abs(destination.y - railFace) > halfHeight + contactTolerance)
-                return false;
-
-            if (destination.x <= rail.min.x || destination.x >= rail.max.x)
-            {
-                // At a shared edge, check for a joined rail on the other side of the seam.
-                Vector3 probe = destination;
-                probe.x += destination.x <= rail.min.x ? -0.04f : 0.04f;
-                probe.y = railFace + 0.03f * AwayFromRail.y;
-                if (!Physics.Raycast(probe, -AwayFromRail, 0.06f, railMask, QueryTriggerInteraction.Ignore))
-                    return false;
-            }
-
-            const float clearance = 0.02f;
-            destination.y = underneath ? rail.max.y + halfHeight + clearance : rail.min.y - halfHeight - clearance;
-            Vector3 axis = Vector3.up * (halfHeight - capsule.radius);
-            if (Physics.CheckCapsule(destination - axis, destination + axis, capsule.radius, obstacleMask,
-                    QueryTriggerInteraction.Collide))
-                return false;
-
-            flipFromY = visuals.position.y;
-            flipFromRotation = visuals.localRotation;
-            flipStartedAt = Time.time;
-            underneath = !underneath;
-            body.position = destination;
-            animatingFlip = flipDuration > 0f;
-            if (!animatingFlip)
-                visuals.SetLocalPositionAndRotation(Vector3.zero, SideRotation);
-            RunnerFeedback.Flip();
-            return true;
+            return Physics.SphereCast(foot, probeRadius, Vector3.down, out hit, reach, railMask,
+                       QueryTriggerInteraction.Ignore)
+                   && Vector3.Dot(hit.normal, Vector3.up) > 0.7f;
         }
 
         private void BeginSlide()
@@ -350,7 +269,7 @@ namespace RiftRail
             float targetHeight = Mathf.Clamp(slideHeight, capsule.radius * 2f + 0.01f, standingHeight);
             float shift = (standingHeight - targetHeight) * 0.5f;
             capsule.height = targetHeight;
-            capsule.center = standingCenter - AwayFromRail * shift;
+            capsule.center = standingCenter - Vector3.up * shift;
         }
 
         private void EndSlide()
@@ -368,27 +287,7 @@ namespace RiftRail
             capsule.center = standingCenter;
         }
 
-        private void LateUpdate()
-        {
-            if (!animatingFlip)
-            {
-                AnimateVisuals();
-                return;
-            }
-
-            float progress = Mathf.Clamp01((Time.time - flipStartedAt) / flipDuration);
-            if (progress >= 1f)
-            {
-                animatingFlip = false;
-                visuals.SetLocalPositionAndRotation(Vector3.zero, SideRotation);
-                return;
-            }
-
-            float worldY = Mathf.SmoothStep(flipFromY, transform.position.y, progress);
-            float cameraSide = -1.1f * Mathf.Sin(Mathf.PI * progress);
-            Quaternion rotation = Quaternion.Slerp(flipFromRotation, SideRotation, progress);
-            visuals.SetLocalPositionAndRotation(new Vector3(0f, worldY - transform.position.y, cameraSide), rotation);
-        }
+        private void LateUpdate() => AnimateVisuals();
 
         private void AnimateVisuals()
         {
@@ -449,8 +348,18 @@ namespace RiftRail
             if ((obstacleMask.value & (1 << other.gameObject.layer)) == 0)
                 return;
 
-            bool lowBarrier = other.GetComponentInParent<LowBarrier>() != null;
-            if (lowBarrier)
+            GroundTrap trap = other.GetComponentInParent<GroundTrap>();
+            if (trap != null)
+            {
+                if (trap.SlidePasses && sliding)
+                    return;
+
+                EndRun(RunPhase.Failed, trap.Failure);
+                return;
+            }
+
+            LowBarrier lowBarrier = other.GetComponentInParent<LowBarrier>();
+            if (lowBarrier != null)
             {
                 if (sliding)
                     return;
@@ -468,8 +377,17 @@ namespace RiftRail
             if (Phase != RunPhase.Running || IsFlying || sliding)
                 return;
 
-            if ((obstacleMask.value & (1 << other.gameObject.layer)) != 0 &&
-                other.GetComponentInParent<LowBarrier>() != null)
+            if ((obstacleMask.value & (1 << other.gameObject.layer)) == 0)
+                return;
+
+            GroundTrap trap = other.GetComponentInParent<GroundTrap>();
+            if (trap != null && trap.SlidePasses)
+            {
+                EndRun(RunPhase.Failed, trap.Failure);
+                return;
+            }
+
+            if (other.GetComponentInParent<LowBarrier>() != null)
                 EndRun(RunPhase.Failed, "撞上低杆");
         }
 

@@ -68,7 +68,7 @@ namespace RiftRail
 
             bladeStartedAt = Time.time;
             weaponReadyAt = bladeStartedAt + CooldownSeconds;
-            bladeHeight = runner.IsUnderneath ? -1f : 1f;
+            bladeHeight = 1f;
             bladeOriginX = runner.TrackX + 0.45f;
             bladePosition = new Vector3(bladeOriginX, bladeHeight, 0f);
             bladeVisual.position = bladePosition;

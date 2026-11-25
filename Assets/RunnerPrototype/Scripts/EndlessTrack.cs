@@ -5,6 +5,10 @@ using UnityEngine.Pool;
 
 namespace RiftRail
 {
+    /// <summary>
+    /// One continuous ground route. Segments are 24 m long; the opening is
+    /// hand-authored, then the same trap vocabulary is shuffled for the rest of the run.
+    /// </summary>
     public sealed class EndlessTrack : MonoBehaviour
     {
         private const float SegmentLength = 24f;
@@ -12,13 +16,18 @@ namespace RiftRail
         private const float Behind = 32f;
         private const string BestDistanceKey = "RiftRail.Endless.BestDistance";
 
-        private static readonly string[] PrefabNames =
-        {
-            "Straight", "Gap", "UpperBarrier", "LowerBarrier", "GapUpperBarrier", "GapLowerBarrier",
-            "DroneSolo", "DronePair", "LowBarrier"
-        };
+        private const int Straight = 0;
+        private const int Gap = 1;
+        private const int Spikes = 2;
+        private const int LowBlade = 3;
+        private const int Saw = 4;
+        private const int Drone = 5;
 
-        private static readonly int[] Opening = { 1, 2, 3 };
+        private static readonly string[] BasePrefabNames = { "Straight", "Gap", "Straight", "Straight", "Straight", "DroneSolo" };
+        private static readonly string[] KindNames = { "Straight", "Gap", "Spikes", "LowBlade", "Saw", "Drone" };
+
+        // 0-168 m: safe, gap, breather, spikes, low blade, drone/cells, breather.
+        private static readonly int[] Opening = { Straight, Gap, Straight, Spikes, LowBlade, Drone, Straight };
 
         [SerializeField] private RunnerController runner;
         [SerializeField] private Transform segments;
@@ -28,7 +37,6 @@ namespace RiftRail
         private ObjectPool<GameObject>[] pools;
         private System.Random random;
         private int nextIndex;
-        private int previousKind;
         private int resumeIndex = int.MaxValue;
 
         public int BestDistance { get; private set; }
@@ -44,13 +52,13 @@ namespace RiftRail
 
         private void Start()
         {
-            var prefabs = new GameObject[PrefabNames.Length];
-            for (int kind = 0; kind < PrefabNames.Length; kind++)
+            var prefabs = new GameObject[BasePrefabNames.Length];
+            for (int kind = 0; kind < BasePrefabNames.Length; kind++)
             {
-                prefabs[kind] = Resources.Load<GameObject>($"EndlessTrack/{PrefabNames[kind]}");
+                prefabs[kind] = Resources.Load<GameObject>($"EndlessTrack/{BasePrefabNames[kind]}");
                 if (prefabs[kind] == null)
                 {
-                    Debug.LogError($"Missing endless track prefab: {PrefabNames[kind]}.", this);
+                    Debug.LogError($"Missing endless track prefab: {BasePrefabNames[kind]}.", this);
                     enabled = false;
                     return;
                 }
@@ -60,8 +68,9 @@ namespace RiftRail
             for (int kind = 0; kind < prefabs.Length; kind++)
             {
                 GameObject prefab = prefabs[kind];
+                int capturedKind = kind;
                 pools[kind] = new ObjectPool<GameObject>(
-                    () => CreateSegment(prefab),
+                    () => CreateSegment(prefab, capturedKind),
                     actionOnRelease: instance => instance.SetActive(false),
                     actionOnDestroy: instance => Destroy(instance),
                     defaultCapacity: 2,
@@ -71,10 +80,28 @@ namespace RiftRail
             ResetTrack();
         }
 
-        private GameObject CreateSegment(GameObject prefab)
+        private GameObject CreateSegment(GameObject prefab, int kind)
         {
             var instance = Instantiate(prefab, segments);
-            instance.name = prefab.name;
+            instance.name = KindNames[kind];
+            GroundTrapBuilder.AddGroundDeck(instance);
+
+            switch (kind)
+            {
+                case Spikes:
+                    GroundTrapBuilder.AddSpikes(instance);
+                    break;
+                case LowBlade:
+                    GroundTrapBuilder.AddLowBlade(instance);
+                    break;
+                case Saw:
+                    GroundTrapBuilder.AddSaw(instance);
+                    break;
+                case Drone:
+                    GroundTrapBuilder.PrepareDroneSegment(instance);
+                    break;
+            }
+
             instance.SetActive(false);
             return instance;
         }
@@ -100,7 +127,6 @@ namespace RiftRail
             random = seed == 0 ? new System.Random() : new System.Random(seed);
             nextIndex = 0;
             resumeIndex = int.MaxValue;
-            previousKind = -1;
             UpdateWindow();
         }
 
@@ -124,7 +150,6 @@ namespace RiftRail
                 instance.transform.localPosition = Vector3.right * startX;
                 instance.SetActive(true);
                 active.Enqueue((kind, startX + SegmentLength, instance));
-                previousKind = kind;
                 nextIndex++;
             }
         }
@@ -144,7 +169,6 @@ namespace RiftRail
             }
 
             nextIndex = Mathf.Min(nextIndex, resumeIndex);
-            previousKind = 0;
             UpdateWindow();
         }
 
@@ -153,34 +177,14 @@ namespace RiftRail
             if (nextIndex < Opening.Length)
                 return Opening[nextIndex];
 
-            // An uninterrupted rail begins at 168 m and remains through the predicted landing.
-            if (nextIndex >= 7 && nextIndex < resumeIndex)
-                return 0;
+            // Keep the approach and landing safe; hand-authored traps resume afterwards.
+            if (nextIndex >= Opening.Length && nextIndex < resumeIndex)
+                return Straight;
 
-            const int droneSolo = 6;
-            const int lowBarrier = 8;
-            if (nextIndex == 3)
-                return droneSolo;
-            if (nextIndex == 4)
-                return lowBarrier;
-            if (nextIndex == 5)
-                return droneSolo + 1;
-            if (nextIndex == 6)
-                return 4;
-            if (nextIndex >= 9 && (nextIndex - 9) % 4 == 0)
-                return droneSolo + ((nextIndex - 9) / 4) % 2;
-            if (nextIndex >= 9 && (nextIndex - 9) % 6 == 3)
-                return lowBarrier;
+            if (nextIndex >= 9 && (nextIndex - 9) % 3 == 1)
+                return Spikes + random.Next(3);
 
-            const int ordinaryCount = 4;
-            if (nextIndex >= 6 && nextIndex % 2 == 0)
-                return ordinaryCount + random.Next(2);
-
-            if (previousKind >= ordinaryCount)
-                return random.Next(ordinaryCount);
-
-            int pick = random.Next(ordinaryCount - 1);
-            return pick < previousKind ? pick : pick + 1;
+            return Straight;
         }
 
         private void RecycleFirst()

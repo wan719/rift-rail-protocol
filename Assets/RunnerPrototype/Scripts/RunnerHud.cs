@@ -129,15 +129,13 @@ namespace RiftRail
             {
                 int distance = runner.Distance;
                 if (distance >= 24 && distance < 38)
-                    tutorial = runner.IsUnderneath
-                        ? "上轨障碍   /   保持下轨"
-                        : "上轨障碍   /   <color=#FFB454>按 Shift 向下</color>";
-                else if (distance >= 48 && distance < 62)
-                    tutorial = runner.IsUnderneath
-                        ? "下轨障碍   /   <color=#FFB454>按 Shift 向上</color>"
-                        : "下轨障碍   /   保持上轨";
-                else if (distance >= 96 && distance < 110)
-                    tutorial = "低杆   /   <color=#FFB454>按 S 滑铲</color>";
+                    tutorial = "断轨   /   <color=#FFB454>按 空格 跳过</color>";
+                else if (distance >= 84 && distance < 98)
+                    tutorial = "地刺   /   <color=#FFB454>按 空格 跳过</color>";
+                else if (distance >= 108 && distance < 122)
+                    tutorial = "横刃   /   <color=#FFB454>按 S 滑铲</color>";
+                else if (distance >= 132 && distance < 146)
+                    tutorial = "巡逻机   /   <color=#FFB454>按 J 回旋刃</color>";
             }
 
             encounterPanel.SetActive(incoming || fighting || flying || tutorial != null);
@@ -148,29 +146,26 @@ namespace RiftRail
             }
             else if (incoming)
             {
-                string approachAction = encounter.PlayerOnDangerSide ? "按 Shift 向下" : "保持下轨";
                 encounterLabel.text =
-                    $"前方轨道守卫   /   <color=#FFB454>{approachAction}</color>";
+                    "前方轨道守卫   /   <color=#FFB454>准备跳跃</color>";
             }
             else if (fighting)
             {
                 healthFill.anchorMax = new Vector2(encounter.BossHealth / 3f, 1f);
-                string side = encounter.AttacksUpper ? "上方" : "下方";
-                string action = !encounter.PlayerOnDangerSide
-                    ? "保持位置"
-                    : encounter.AttacksUpper ? "按 Shift 向下" : "按 Shift 向上";
+                string attack = encounter.AttacksLow ? "低扫" : "高扫";
+                string action = encounter.AttacksLow ? "按 空格 跳跃" : "按 S 滑铲";
                 if (encounter.IntroActive)
                     encounterLabel.text =
-                        $"<color=#FFB454>{side}轨道</color>   /   {action}";
+                        $"<color=#FFB454>{attack}来袭</color>   /   {action}";
                 else if (encounter.WeakPointOpen)
                     encounterLabel.text =
                         "<color=#8CFFB0>弱点开启</color>   /   J  回旋刃";
                 else if (encounter.WarningRemaining > 0f)
                     encounterLabel.text =
-                        $"<color=#FFB454>{side}横扫</color>   {encounter.WarningRemaining:0.0} 秒   /   {action}";
+                        $"<color=#FFB454>{attack}</color>   {encounter.WarningRemaining:0.0} 秒   /   {action}";
                 else
                     encounterLabel.text =
-                        $"<color=#FFB454>{side}横扫</color>   /   {action}";
+                        $"<color=#FFB454>{attack}</color>   /   {action}";
             }
             else if (flying)
             {
@@ -201,7 +196,7 @@ namespace RiftRail
                 case RunnerController.RunPhase.Ready:
                     titleLabel.text = "裂隙轨道协议";
                     detailLabel.text = endlessTrack == null
-                        ? "跳过断轨，滑铲穿过低杆。"
+                        ? "跳过断轨，滑过横刃。"
                         : $"无尽轨道   /   最佳 {endlessTrack.BestDistance} 米";
                     actionLabel.text = "回车   开始奔跑";
                     break;

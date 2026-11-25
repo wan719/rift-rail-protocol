@@ -40,11 +40,12 @@ namespace RiftRail
         public int BossHealth { get; private set; }
         public int Round { get; private set; }
         public bool WeakPointOpen => State == EncounterState.Boss && weakPoint.enabled;
-        public bool AttacksUpper => Round % 2 == 0;
+        public bool AttacksLow => Round % 2 == 0;
         public bool Incoming => State == EncounterState.Waiting
             && runner.Phase == RunnerController.RunPhase.Running
             && runner.TrackX >= TriggerX - ApproachDistance;
-        public bool PlayerOnDangerSide => runner != null && runner.IsUnderneath != AttacksUpper;
+        public bool AttackClear => runner != null && (AttacksLow ? runner.TrackY > 1.25f : runner.IsSliding);
+        public bool PlayerOnDangerSide => runner != null && !AttackClear;
         public bool IntroActive => State == EncounterState.Boss && introElapsed < IntroDuration;
         public float WarningRemaining
         {
@@ -148,12 +149,12 @@ namespace RiftRail
             bool warning = !intro && timeInRound < warningDuration;
             bool sweeping = !intro && !warning && timeInRound < warningDuration + SweepDuration;
             bool telegraph = intro || warning;
-            float dangerY = AttacksUpper ? 1f : -1f;
+            float dangerY = AttacksLow ? 0.5f : 1.72f;
             Vector3 linePosition = new Vector3(runner.TrackX + WarningLead, dangerY, 0f);
 
-            guardian.transform.position = new Vector3(runner.TrackX + 5.5f, 0f, 0f);
+            guardian.transform.position = new Vector3(runner.TrackX + 5.5f, 1.15f, 0f);
             guardian.SetActive(true);
-            weakPoint.transform.localPosition = new Vector3(-0.68f, -dangerY, 0f);
+            weakPoint.transform.localPosition = new Vector3(-0.68f, -0.12f, 0f);
             weakPoint.gameObject.SetActive(!telegraph && !sweeping);
             weakPoint.enabled = !telegraph && !sweeping;
             warningLine.transform.position = linePosition;
@@ -162,7 +163,7 @@ namespace RiftRail
             sweepLine.SetActive(sweeping);
             AnnounceRound(warning, sweeping);
 
-            if (sweeping && runner.IsUnderneath != AttacksUpper)
+            if (sweeping && !AttackClear)
                 runner.FailBossAttack();
         }
 

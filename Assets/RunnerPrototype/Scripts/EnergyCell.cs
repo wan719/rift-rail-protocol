@@ -8,13 +8,21 @@ namespace RiftRail
         [SerializeField] private GameObject visuals;
         private Collider pickupZone;
 
-        private void Awake() => pickupZone = GetComponent<Collider>();
+        private void Awake()
+        {
+            pickupZone = GetComponent<Collider>();
+            if (visuals == null)
+                visuals = gameObject;
+        }
 
         private void OnEnable()
         {
             pickupZone.enabled = true;
-            visuals.SetActive(true);
+            if (visuals != null)
+                visuals.SetActive(true);
         }
+
+        public void SetVisuals(GameObject value) => visuals = value;
 
         public bool TryCollect()
         {

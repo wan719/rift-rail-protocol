@@ -3663,7 +3663,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: 空格  跳跃      S  滑铲      Shift  翻轨      R  重开
+  m_Text: 空格  跳跃      S  滑铲      J  回旋刃      K  脉冲      R  重开
 --- !u!222 &1484142738
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -5343,7 +5343,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: 跳过断轨，滑铲穿过低杆。
+  m_Text: 空格跳过断轨与地刺，S 滑过横刃。
 --- !u!1 &2134733282
 GameObject:
   m_ObjectHideFlags: 0
