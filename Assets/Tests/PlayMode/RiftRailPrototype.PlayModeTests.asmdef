@@ -1,0 +1,9 @@
+{
+  "name": "RiftRailPrototype.PlayModeTests",
+  "references": [
+    "Unity.InputSystem"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ]
+}

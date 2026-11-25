@@ -1,0 +1,245 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace RiftRail
+{
+    [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
+    public sealed class RunnerController : MonoBehaviour
+    {
+        public enum RunPhase { Ready, Running, Failed, Complete }
+
+        [Header("Movement")]
+        [SerializeField, Min(0.1f)] private float runSpeed = 6f;
+        [SerializeField, Min(0.1f)] private float jumpSpeed = 8.5f;
+        [SerializeField, Min(0.1f)] private float railGravity = 24f;
+        [SerializeField, Min(0f)] private float flipDuration = 0.12f;
+
+        [Header("Scene references")]
+        [SerializeField] private InputActionAsset inputActions;
+        [SerializeField] private Transform visuals;
+        [SerializeField] private LayerMask railMask;
+        [SerializeField] private LayerMask obstacleMask;
+        [SerializeField] private Collider goal;
+
+        private Rigidbody body;
+        private CapsuleCollider capsule;
+        private InputActionMap actions;
+        private InputAction startAction;
+        private InputAction jumpAction;
+        private InputAction flipAction;
+        private InputAction restartAction;
+        private Vector3 startPosition;
+        private bool underneath;
+        private bool flipRequested;
+        private float jumpDeadline;
+        private bool animatingFlip;
+        private float flipStartedAt;
+        private float flipFromY;
+        private Quaternion flipFromRotation;
+
+        public RunPhase Phase { get; private set; }
+        public string Failure { get; private set; }
+        public int Distance => Mathf.Max(0, Mathf.FloorToInt(body.position.x - startPosition.x));
+
+        private Vector3 AwayFromRail => underneath ? Vector3.down : Vector3.up;
+        private Quaternion SideRotation => underneath ? Quaternion.Euler(180f, 0f, 0f) : Quaternion.identity;
+
+        private void Awake()
+        {
+            body = GetComponent<Rigidbody>();
+            capsule = GetComponent<CapsuleCollider>();
+            startPosition = body.position;
+
+            actions = inputActions.FindActionMap("Runner", throwIfNotFound: true);
+            startAction = actions.FindAction("Start", throwIfNotFound: true);
+            jumpAction = actions.FindAction("Jump", throwIfNotFound: true);
+            flipAction = actions.FindAction("Flip", throwIfNotFound: true);
+            restartAction = actions.FindAction("Restart", throwIfNotFound: true);
+            ResetRun();
+        }
+
+        private void OnEnable()
+        {
+            startAction.performed += StartRun;
+            jumpAction.performed += QueueJump;
+            flipAction.performed += QueueFlip;
+            restartAction.performed += RestartRun;
+            actions.Enable();
+        }
+
+        private void OnDisable()
+        {
+            actions.Disable();
+            startAction.performed -= StartRun;
+            jumpAction.performed -= QueueJump;
+            flipAction.performed -= QueueFlip;
+            restartAction.performed -= RestartRun;
+        }
+
+        private void StartRun(InputAction.CallbackContext _)
+        {
+            if (Phase != RunPhase.Ready)
+                return;
+
+            Phase = RunPhase.Running;
+            body.isKinematic = false;
+            body.linearVelocity = Vector3.right * runSpeed;
+        }
+
+        private void QueueJump(InputAction.CallbackContext _)
+        {
+            if (Phase == RunPhase.Running)
+                jumpDeadline = Time.time + 0.10f;
+        }
+
+        private void QueueFlip(InputAction.CallbackContext _)
+        {
+            if (Phase == RunPhase.Running)
+                flipRequested = true;
+        }
+
+        private void RestartRun(InputAction.CallbackContext _) => ResetRun();
+
+        private void ResetRun()
+        {
+            StopBody();
+            body.position = startPosition;
+            underneath = false;
+            animatingFlip = false;
+            visuals.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            flipRequested = false;
+            jumpDeadline = float.NegativeInfinity;
+            Failure = string.Empty;
+            Phase = RunPhase.Ready;
+        }
+
+        private void FixedUpdate()
+        {
+            if (Phase != RunPhase.Running)
+                return;
+
+            Vector3 away = AwayFromRail;
+            if (Vector3.Dot(body.position, away) <= 0f)
+            {
+                EndRun(RunPhase.Failed, "Missed the track");
+                return;
+            }
+
+            bool wantsFlip = flipRequested;
+            flipRequested = false;
+            Vector3 velocity = body.linearVelocity;
+            bool wantsJump = Time.time <= jumpDeadline;
+            if ((wantsFlip || wantsJump) && TryGetSupport(away, out RaycastHit support))
+            {
+                if (wantsFlip && TryFlip(support))
+                {
+                    jumpDeadline = float.NegativeInfinity;
+                    body.linearVelocity = Vector3.right * runSpeed;
+                    return;
+                }
+
+                if (wantsJump)
+                {
+                    jumpDeadline = float.NegativeInfinity;
+                    velocity.y = away.y * jumpSpeed;
+                }
+            }
+
+            velocity.x = runSpeed;
+            velocity.z = 0f;
+            body.linearVelocity = velocity;
+            body.AddForce(-away * railGravity, ForceMode.Acceleration);
+        }
+
+        private bool TryGetSupport(Vector3 away, out RaycastHit hit)
+        {
+            hit = default;
+            if (Vector3.Dot(body.linearVelocity, away) > 0.05f)
+                return false;
+
+            float halfHeight = capsule.height * 0.5f;
+            float probeRadius = capsule.radius * 0.8f;
+            Vector3 foot = body.position - away * (halfHeight - capsule.radius);
+            float reach = capsule.radius - probeRadius + 0.10f;
+            return Physics.SphereCast(foot, probeRadius, -away, out hit, reach, railMask, QueryTriggerInteraction.Ignore)
+                && Vector3.Dot(hit.normal, away) > 0.7f;
+        }
+
+        private bool TryFlip(RaycastHit support)
+        {
+            Bounds rail = support.collider.bounds;
+            Vector3 destination = body.position;
+            if (animatingFlip || destination.x <= rail.min.x || destination.x >= rail.max.x)
+                return false;
+
+            float halfHeight = capsule.height * 0.5f;
+            float railFace = underneath ? rail.min.y : rail.max.y;
+            const float contactTolerance = 0.012f;
+            if (Mathf.Abs(destination.y - railFace) > halfHeight + contactTolerance)
+                return false;
+
+            const float clearance = 0.02f;
+            destination.y = underneath ? rail.max.y + halfHeight + clearance : rail.min.y - halfHeight - clearance;
+            Vector3 axis = Vector3.up * (halfHeight - capsule.radius);
+            if (Physics.CheckCapsule(destination - axis, destination + axis, capsule.radius, obstacleMask,
+                    QueryTriggerInteraction.Collide))
+                return false;
+
+            flipFromY = visuals.position.y;
+            flipFromRotation = visuals.localRotation;
+            flipStartedAt = Time.time;
+            underneath = !underneath;
+            body.position = destination;
+            animatingFlip = flipDuration > 0f;
+            if (!animatingFlip)
+                visuals.SetLocalPositionAndRotation(Vector3.zero, SideRotation);
+            return true;
+        }
+
+        private void LateUpdate()
+        {
+            if (!animatingFlip)
+                return;
+
+            float progress = Mathf.Clamp01((Time.time - flipStartedAt) / flipDuration);
+            if (progress >= 1f)
+            {
+                animatingFlip = false;
+                visuals.SetLocalPositionAndRotation(Vector3.zero, SideRotation);
+                return;
+            }
+
+            float worldY = Mathf.SmoothStep(flipFromY, transform.position.y, progress);
+            float cameraSide = -1.1f * Mathf.Sin(Mathf.PI * progress);
+            Quaternion rotation = Quaternion.Slerp(flipFromRotation, SideRotation, progress);
+            visuals.SetLocalPositionAndRotation(new Vector3(0f, worldY - transform.position.y, cameraSide), rotation);
+        }
+
+        private void OnTriggerEnter(Collider other)
+        {
+            if (Phase != RunPhase.Running)
+                return;
+
+            if (other == goal)
+                EndRun(RunPhase.Complete, string.Empty);
+            else if ((obstacleMask.value & (1 << other.gameObject.layer)) != 0)
+                EndRun(RunPhase.Failed, "Hit an obstacle");
+        }
+
+        private void EndRun(RunPhase phase, string reason)
+        {
+            Phase = phase;
+            Failure = reason;
+            StopBody();
+        }
+
+        private void StopBody()
+        {
+            if (body.isKinematic)
+                return;
+
+            body.linearVelocity = Vector3.zero;
+            body.isKinematic = true;
+        }
+    }
+}
