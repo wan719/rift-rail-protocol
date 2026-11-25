@@ -123,9 +123,30 @@ namespace RiftRail
             bool incoming = encounter.Incoming;
             bool fighting = encounter.State == RailBossEncounter.EncounterState.Boss;
             bool flying = encounter.State == RailBossEncounter.EncounterState.Flight;
-            encounterPanel.SetActive(incoming || fighting || flying);
+
+            string tutorial = null;
+            if (!incoming && !fighting && !flying && runner != null && runner.Phase == RunnerController.RunPhase.Running)
+            {
+                int distance = runner.Distance;
+                if (distance >= 24 && distance < 38)
+                    tutorial = runner.IsUnderneath
+                        ? "上轨障碍   /   保持下轨"
+                        : "上轨障碍   /   <color=#FFB454>按 Shift 向下</color>";
+                else if (distance >= 48 && distance < 62)
+                    tutorial = runner.IsUnderneath
+                        ? "下轨障碍   /   <color=#FFB454>按 Shift 向上</color>"
+                        : "下轨障碍   /   保持上轨";
+                else if (distance >= 96 && distance < 110)
+                    tutorial = "低杆   /   <color=#FFB454>按 S 滑铲</color>";
+            }
+
+            encounterPanel.SetActive(incoming || fighting || flying || tutorial != null);
             healthBar.SetActive(fighting);
-            if (incoming)
+            if (tutorial != null)
+            {
+                encounterLabel.text = tutorial;
+            }
+            else if (incoming)
             {
                 string approachAction = encounter.PlayerOnDangerSide ? "按 Shift 向下" : "保持下轨";
                 encounterLabel.text =
@@ -180,7 +201,7 @@ namespace RiftRail
                 case RunnerController.RunPhase.Ready:
                     titleLabel.text = "裂隙轨道协议";
                     detailLabel.text = endlessTrack == null
-                        ? "跳过断轨，翻轨躲避障碍。"
+                        ? "跳过断轨，滑铲穿过低杆。"
                         : $"无尽轨道   /   最佳 {endlessTrack.BestDistance} 米";
                     actionLabel.text = "回车   开始奔跑";
                     break;

@@ -25,6 +25,7 @@ namespace RiftRail
         private float shakeStrength;
         private float shakeRemaining;
         private float shakeDuration;
+        private float punch;
 
         public static RunnerCamera Instance { get; private set; }
 
@@ -46,6 +47,9 @@ namespace RiftRail
                 runner = runnerController.transform;
                 focusX = runner.position.x + lookAhead;
             }
+
+            if (GetComponent<RunnerBackdrop>() == null)
+                gameObject.AddComponent<RunnerBackdrop>();
         }
 
         private void OnEnable() => Instance = this;
@@ -66,6 +70,12 @@ namespace RiftRail
             shakeDuration = Mathf.Max(shakeDuration, duration);
         }
 
+        public void Punch(float amount)
+        {
+            if (amount > 0f)
+                punch = Mathf.Max(punch, amount);
+        }
+
         private void LateUpdate()
         {
             if (runnerController == null)
@@ -74,7 +84,12 @@ namespace RiftRail
             float dt = Time.deltaTime;
             float targetX = runner.position.x + lookAhead + (runnerController.IsFlying ? 1.1f : 0f);
             if (runnerController.Phase == RunnerController.RunPhase.Ready)
+            {
                 focusX = targetX;
+                shakeRemaining = 0f;
+                shakeStrength = 0f;
+                punch = 0f;
+            }
             else
                 focusX = Mathf.Lerp(focusX, targetX, 1f - Mathf.Exp(-followSharpness * dt));
 
@@ -88,7 +103,9 @@ namespace RiftRail
                     else if (encounter.State == RailBossEncounter.EncounterState.Flight)
                         targetSize = flightOrthoSize;
                 }
-                view.orthographicSize = Mathf.Lerp(view.orthographicSize, targetSize,
+                punch = Mathf.Max(0f, punch - dt * 3.2f);
+                float punchedSize = targetSize * (1f - punch);
+                view.orthographicSize = Mathf.Lerp(view.orthographicSize, punchedSize,
                     1f - Mathf.Exp(-zoomSharpness * dt));
             }
 

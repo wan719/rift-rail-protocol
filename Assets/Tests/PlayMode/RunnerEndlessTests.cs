@@ -107,6 +107,12 @@ public class RunnerEndlessTests
             if (index < 3)
                 Assert.That(kind, Is.EqualTo(new[] { "Gap", "UpperBarrier", "LowerBarrier" }[index]));
 
+            if (kind == "LowBarrier")
+            {
+                yield return Reach(start + 10.2f);
+                yield return Tap(Key.S);
+                yield return Reach(start + 14.5f);
+            }
             if (kind == "DroneSolo" && runner.position.y > 0f)
             {
                 yield return Reach(start + 12f);
@@ -232,6 +238,32 @@ public class RunnerEndlessTests
         yield return Reach(5f);
         yield return ShiftAt(10f);
         Assert.That(runner.position.y, Is.GreaterThan(0f), "Shift worked at an exposed gap edge.");
+    }
+
+    [UnityTest]
+    public IEnumerator SlidePassesLowBarrierAndRestoresHeight()
+    {
+        Component controller = runner.GetComponent("RunnerController");
+        var capsule = runner.GetComponent<CapsuleCollider>();
+        yield return StartAt(96f);
+        yield return Reach(106.2f);
+        yield return Tap(Key.S);
+        Assert.That(CombatValue<bool>(controller, "IsSliding"), Is.True);
+        Assert.That(capsule.height, Is.LessThan(1f));
+        yield return Reach(112f);
+        Assert.That(runner.isKinematic, Is.False, "The low barrier should be cleared by a slide.");
+        Assert.That(CombatValue<bool>(controller, "IsSliding"), Is.False);
+        Assert.That(capsule.height, Is.EqualTo(1.6f).Within(0.01f));
+    }
+
+    [UnityTest]
+    public IEnumerator StandingIntoLowBarrierFailsTheRun()
+    {
+        Component controller = runner.GetComponent("RunnerController");
+        yield return StartAt(96f);
+        yield return Reach(104.5f);
+        yield return WaitFor(() => runner.isKinematic);
+        Assert.That(CombatValue<string>(controller, "Failure"), Is.EqualTo("撞上低杆"));
     }
 
     [UnityTest]
@@ -617,6 +649,12 @@ public class RunnerEndlessTests
 
     private IEnumerator PassSegment(string kind, float start)
     {
+        if (kind == "LowBarrier")
+        {
+            yield return Reach(start + 10.2f);
+            yield return Tap(Key.S);
+            yield return Reach(start + 14.5f);
+        }
         if (kind == "DroneSolo" && runner.position.y > 0f)
         {
             yield return Reach(start + 12f);

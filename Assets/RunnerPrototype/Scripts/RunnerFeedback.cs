@@ -57,6 +57,7 @@ namespace RiftRail
                 heavy ? 0.15f : 0.10f);
             RunnerScreenFlash.Flash(heavy ? Gold : Cyan, heavy ? 0.16f : 0.10f, heavy ? 0.22f : 0.12f);
             Shake(heavy ? 0.20f : 0.09f, heavy ? 0.24f : 0.12f);
+            Punch(heavy ? 0.08f : 0.04f);
         }
 
         public static void BossDefeated(Vector3 position)
@@ -65,6 +66,7 @@ namespace RiftRail
             RunnerEffects.Burst(position, Gold, 44, 9f, 0.17f);
             RunnerScreenFlash.Flash(Gold, 0.45f, 0.38f);
             Shake(0.35f, 0.38f);
+            Punch(0.12f);
         }
 
         public static void Fail()
@@ -97,6 +99,13 @@ namespace RiftRail
             var camera = RunnerCamera.Instance;
             if (camera != null)
                 camera.Shake(strength, duration);
+        }
+
+        private static void Punch(float amount)
+        {
+            var camera = RunnerCamera.Instance;
+            if (camera != null)
+                camera.Punch(amount);
         }
     }
 }
