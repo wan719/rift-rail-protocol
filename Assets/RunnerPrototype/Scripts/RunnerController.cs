@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -37,9 +38,12 @@ namespace RiftRail
         private float flipFromY;
         private Quaternion flipFromRotation;
 
+        public event Action<RunPhase> PhaseChanged;
+
         public RunPhase Phase { get; private set; }
         public string Failure { get; private set; }
-        public int Distance => Mathf.Max(0, Mathf.FloorToInt(body.position.x - startPosition.x));
+        public float TrackX => body.position.x;
+        public int Distance => Mathf.Max(0, Mathf.FloorToInt(TrackX - startPosition.x));
 
         private Vector3 AwayFromRail => underneath ? Vector3.down : Vector3.up;
         private Quaternion SideRotation => underneath ? Quaternion.Euler(180f, 0f, 0f) : Quaternion.identity;
@@ -84,6 +88,7 @@ namespace RiftRail
             Phase = RunPhase.Running;
             body.isKinematic = false;
             body.linearVelocity = Vector3.right * runSpeed;
+            PhaseChanged?.Invoke(Phase);
         }
 
         private void QueueJump(InputAction.CallbackContext _)
@@ -111,6 +116,7 @@ namespace RiftRail
             jumpDeadline = float.NegativeInfinity;
             Failure = string.Empty;
             Phase = RunPhase.Ready;
+            PhaseChanged?.Invoke(Phase);
         }
 
         private void FixedUpdate()
@@ -169,7 +175,7 @@ namespace RiftRail
         {
             Bounds rail = support.collider.bounds;
             Vector3 destination = body.position;
-            if (animatingFlip || destination.x <= rail.min.x || destination.x >= rail.max.x)
+            if (animatingFlip)
                 return false;
 
             float halfHeight = capsule.height * 0.5f;
@@ -177,6 +183,16 @@ namespace RiftRail
             const float contactTolerance = 0.012f;
             if (Mathf.Abs(destination.y - railFace) > halfHeight + contactTolerance)
                 return false;
+
+            if (destination.x <= rail.min.x || destination.x >= rail.max.x)
+            {
+                // At a shared edge, check for a joined rail on the other side of the seam.
+                Vector3 probe = destination;
+                probe.x += destination.x <= rail.min.x ? -0.04f : 0.04f;
+                probe.y = railFace + 0.03f * AwayFromRail.y;
+                if (!Physics.Raycast(probe, -AwayFromRail, 0.06f, railMask, QueryTriggerInteraction.Ignore))
+                    return false;
+            }
 
             const float clearance = 0.02f;
             destination.y = underneath ? rail.max.y + halfHeight + clearance : rail.min.y - halfHeight - clearance;
@@ -231,6 +247,7 @@ namespace RiftRail
             Phase = phase;
             Failure = reason;
             StopBody();
+            PhaseChanged?.Invoke(Phase);
         }
 
         private void StopBody()

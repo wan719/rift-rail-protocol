@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/RunnerEndless.unity
+    guid: be63d2919c6a03640b94b11bc43c607c
+  - enabled: 1
     path: Assets/Scenes/RunnerPrototype.unity
     guid: 4ce30b3acea644d40bd25bc82e5002c9
   - enabled: 1

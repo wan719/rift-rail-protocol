@@ -6,6 +6,7 @@ namespace RiftRail
     public sealed class RunnerHud : MonoBehaviour
     {
         [SerializeField] private RunnerController runner;
+        [SerializeField] private EndlessTrack endlessTrack;
         [SerializeField] private Text distanceLabel;
         [SerializeField] private GameObject resultPanel;
         [SerializeField] private Text titleLabel;
@@ -34,7 +35,9 @@ namespace RiftRail
             {
                 case RunnerController.RunPhase.Ready:
                     titleLabel.text = "RIFT RAIL PROTOCOL";
-                    detailLabel.text = "Jump the gaps. Switch sides to dodge the barriers.";
+                    detailLabel.text = endlessTrack == null
+                        ? "Jump the gaps. Switch sides to dodge the barriers."
+                        : $"Endless track   /   Best {endlessTrack.BestDistance} m";
                     actionLabel.text = "ENTER   START RUN";
                     break;
 
@@ -46,7 +49,9 @@ namespace RiftRail
 
                 case RunnerController.RunPhase.Failed:
                     titleLabel.text = "RUN ENDED";
-                    detailLabel.text = $"{runner.Failure}   /   {distance} m";
+                    detailLabel.text = endlessTrack == null
+                        ? $"{runner.Failure}   /   {distance} m"
+                        : $"{runner.Failure}   /   {distance} m   /   Best {endlessTrack.BestDistance} m";
                     actionLabel.text = "R   RESTART";
                     break;
             }
