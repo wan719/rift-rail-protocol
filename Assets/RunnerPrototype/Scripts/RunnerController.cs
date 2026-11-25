@@ -412,9 +412,9 @@ namespace RiftRail
             {
                 runCycle += dt * 12f;
                 float skid = Mathf.Sin(runCycle) * 0.015f;
-                visuals.SetLocalPositionAndRotation(new Vector3(0f, skid, 0f), Quaternion.Euler(0f, 0f, -28f));
-                visuals.localScale = new Vector3(visualBaseScale.x * 1.24f,
-                    visualBaseScale.y * 0.54f, visualBaseScale.z);
+                visuals.SetLocalPositionAndRotation(new Vector3(0f, skid, 0f), Quaternion.Euler(0f, 0f, -76f));
+                visuals.localScale = new Vector3(visualBaseScale.x * 1.35f,
+                    visualBaseScale.y * 0.34f, visualBaseScale.z);
                 return;
             }
 
