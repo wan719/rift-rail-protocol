@@ -22,11 +22,74 @@ namespace RiftRail
         [SerializeField] private GameObject healthBar;
         [SerializeField] private RectTransform healthFill;
 
+        private Text breakdownLabel;
+        private static Font chineseFont;
         private int shownScore = -1;
         private int shownDistance = -1;
         private int shownEnergy = -1;
         private int shownCooldown = -1;
         private RunnerController.RunPhase? shownPhase;
+
+        private void Awake()
+        {
+            ApplyChineseFont();
+            RunnerScreenFlash.Create(GetComponentInParent<Canvas>());
+            if (detailLabel == null)
+                return;
+
+            GameObject clone = Instantiate(detailLabel.gameObject, detailLabel.transform.parent);
+            clone.name = "Score Breakdown";
+            breakdownLabel = clone.GetComponent<Text>();
+            var rect = clone.GetComponent<RectTransform>();
+            rect.anchoredPosition = new Vector2(0f, -147f);
+            rect.sizeDelta = new Vector2(566f, 22f);
+            breakdownLabel.font = detailLabel.font;
+            breakdownLabel.fontSize = 14;
+            breakdownLabel.color = new Color(0.58f, 0.90f, 0.94f);
+            breakdownLabel.text = string.Empty;
+            breakdownLabel.raycastTarget = false;
+            clone.SetActive(false);
+        }
+
+        private static void ApplyChineseFont()
+        {
+            if (Application.isBatchMode)
+                return;
+
+            if (chineseFont == null)
+            {
+                string[] installed = Font.GetOSInstalledFontNames();
+                string chosen = null;
+                string[] preferred =
+                {
+                    "Microsoft YaHei", "微软雅黑", "SimHei", "黑体",
+                    "Noto Sans CJK SC", "Source Han Sans SC", "SimSun", "宋体"
+                };
+                foreach (string candidate in preferred)
+                {
+                    foreach (string name in installed)
+                    {
+                        if (name.Equals(candidate, System.StringComparison.OrdinalIgnoreCase)
+                            || name.IndexOf(candidate, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            chosen = name;
+                            break;
+                        }
+                    }
+                    if (chosen != null)
+                        break;
+                }
+
+                chineseFont = chosen != null
+                    ? Font.CreateDynamicFontFromOSFont(chosen, 32)
+                    : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            }
+
+            if (chineseFont == null)
+                return;
+            foreach (Text text in FindObjectsByType<Text>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                text.font = chineseFont;
+        }
 
         private void UpdateCombat()
         {
@@ -40,9 +103,9 @@ namespace RiftRail
 
             shownEnergy = energy;
             shownCooldown = cooldown;
-            string blade = cooldown == 0 ? "READY" : $"{cooldown / 10f:0.0}s";
-            string pulse = energy == RunnerCombat.EnergyCapacity ? "READY" : $"{energy}/{RunnerCombat.EnergyCapacity}";
-            combatLabel.text = $"J  BLADE {blade}    /    K  PULSE {pulse}";
+            string blade = cooldown == 0 ? "就绪" : $"{cooldown / 10f:0.0} 秒";
+            string pulse = energy == RunnerCombat.EnergyCapacity ? "就绪" : $"{energy}/{RunnerCombat.EnergyCapacity}";
+            combatLabel.text = $"J  回旋刃 {blade}    /    K  脉冲 {pulse}";
         }
 
         private void UpdateEncounter()
@@ -54,23 +117,44 @@ namespace RiftRail
             if (score != shownScore)
             {
                 shownScore = score;
-                scoreLabel.text = $"SCORE   {score:N0}";
+                scoreLabel.text = $"得分   {score:N0}";
             }
 
+            bool incoming = encounter.Incoming;
             bool fighting = encounter.State == RailBossEncounter.EncounterState.Boss;
             bool flying = encounter.State == RailBossEncounter.EncounterState.Flight;
-            encounterPanel.SetActive(fighting || flying);
+            encounterPanel.SetActive(incoming || fighting || flying);
             healthBar.SetActive(fighting);
-            if (fighting)
+            if (incoming)
+            {
+                string approachAction = encounter.PlayerOnDangerSide ? "按 Shift 向下" : "保持下轨";
+                encounterLabel.text =
+                    $"前方轨道守卫   /   <color=#FFB454>{approachAction}</color>";
+            }
+            else if (fighting)
             {
                 healthFill.anchorMax = new Vector2(encounter.BossHealth / 3f, 1f);
-                string hint = encounter.WeakPointOpen ? "WEAK POINT OPEN" :
-                    encounter.AttacksUpper ? "UPPER SWEEP" : "LOWER SWEEP";
-                encounterLabel.text = $"GUARDIAN   {encounter.Remaining:0.0}s   /   {hint}";
+                string side = encounter.AttacksUpper ? "上方" : "下方";
+                string action = !encounter.PlayerOnDangerSide
+                    ? "保持位置"
+                    : encounter.AttacksUpper ? "按 Shift 向下" : "按 Shift 向上";
+                if (encounter.IntroActive)
+                    encounterLabel.text =
+                        $"<color=#FFB454>{side}轨道</color>   /   {action}";
+                else if (encounter.WeakPointOpen)
+                    encounterLabel.text =
+                        "<color=#8CFFB0>弱点开启</color>   /   J  回旋刃";
+                else if (encounter.WarningRemaining > 0f)
+                    encounterLabel.text =
+                        $"<color=#FFB454>{side}横扫</color>   {encounter.WarningRemaining:0.0} 秒   /   {action}";
+                else
+                    encounterLabel.text =
+                        $"<color=#FFB454>{side}横扫</color>   /   {action}";
             }
             else if (flying)
             {
-                encounterLabel.text = "BONUS FLIGHT   /   HOLD SPACE TO RISE";
+                encounterLabel.text =
+                    $"奖励飞行   {encounter.FlightScore / 30}/6   /   按住空格";
             }
         }
 
@@ -82,7 +166,7 @@ namespace RiftRail
             if (distance != shownDistance)
             {
                 shownDistance = distance;
-                distanceLabel.text = $"DISTANCE   {distance:000} m";
+                distanceLabel.text = $"距离   {distance:000} 米";
             }
 
             var phase = runner.Phase;
@@ -94,29 +178,50 @@ namespace RiftRail
             switch (phase)
             {
                 case RunnerController.RunPhase.Ready:
-                    titleLabel.text = "RIFT RAIL PROTOCOL";
+                    titleLabel.text = "裂隙轨道协议";
                     detailLabel.text = endlessTrack == null
-                        ? "Jump the gaps. Switch sides to dodge the barriers."
-                        : $"Endless track   /   Best {endlessTrack.BestDistance} m";
-                    actionLabel.text = "ENTER   START RUN";
+                        ? "跳过断轨，翻轨躲避障碍。"
+                        : $"无尽轨道   /   最佳 {endlessTrack.BestDistance} 米";
+                    actionLabel.text = "回车   开始奔跑";
                     break;
 
                 case RunnerController.RunPhase.Complete:
-                    titleLabel.text = "RUN COMPLETE";
-                    detailLabel.text = $"Track cleared   /   {distance} m";
-                    actionLabel.text = "R   RESTART";
+                    titleLabel.text = "奔跑完成";
+                    detailLabel.text = $"轨道已贯通   /   {distance} 米";
+                    actionLabel.text = "R   重新开始";
                     break;
 
                 case RunnerController.RunPhase.Failed:
-                    titleLabel.text = "RUN ENDED";
+                    titleLabel.text = "本次结束";
                     detailLabel.text = endlessTrack == null
-                        ? $"{runner.Failure}   /   {distance} m"
-                        : $"{runner.Failure}   /   {distance} m   /   Best {endlessTrack.BestDistance} m";
+                        ? $"{runner.Failure}   /   {distance} 米"
+                        : $"{runner.Failure}   /   {distance} 米   /   最佳 {endlessTrack.BestDistance} 米";
                     if (encounter != null)
-                        titleLabel.text = $"RUN ENDED   /   {encounter.Score:N0} POINTS";
-                    actionLabel.text = "R   RESTART";
+                        titleLabel.text = $"本次结束   /   {encounter.Score:N0} 分";
+                    actionLabel.text = "R   重新开始";
                     break;
             }
+
+            UpdateBreakdown(phase, distance);
+        }
+
+        private void UpdateBreakdown(RunnerController.RunPhase phase, int distance)
+        {
+            if (breakdownLabel == null)
+                return;
+
+            int bossScore = encounter == null
+                ? 0
+                : encounter.DamageScore + encounter.KillScore + encounter.TimeScore + encounter.FlightScore;
+            bool show = bossScore > 0
+                && (phase == RunnerController.RunPhase.Failed || phase == RunnerController.RunPhase.Complete);
+            breakdownLabel.gameObject.SetActive(show);
+            if (!show)
+                return;
+
+            breakdownLabel.text = phase == RunnerController.RunPhase.Complete
+                ? $"守卫 {bossScore}   /   距离 {distance}"
+                : $"守卫  伤害 {encounter.DamageScore}   击杀 {encounter.KillScore}   时间 {encounter.TimeScore}   飞行 {encounter.FlightScore}";
         }
     }
 }

@@ -30,6 +30,7 @@ namespace RiftRail
         private bool bladeDamagedBoss;
         private Vector3 bladePosition;
         private float pulseEndsAt;
+        private TrailRenderer bladeTrail;
 
         public int Energy { get; private set; }
         public float WeaponCooldown => Mathf.Max(0f, weaponReadyAt - Time.time);
@@ -41,6 +42,7 @@ namespace RiftRail
         {
             weaponAction = inputActions.FindAction("Runner/Weapon", throwIfNotFound: true);
             burstAction = inputActions.FindAction("Runner/Burst", throwIfNotFound: true);
+            SetupBladeTrail();
             CancelEffects();
         }
 
@@ -73,6 +75,12 @@ namespace RiftRail
             bladeDamagedBoss = false;
             BladeActive = true;
             bladeVisual.gameObject.SetActive(true);
+            if (bladeTrail != null)
+            {
+                bladeTrail.Clear();
+                bladeTrail.emitting = true;
+            }
+            RunnerFeedback.Blade();
         }
 
         private void FixedUpdate()
@@ -99,9 +107,17 @@ namespace RiftRail
             {
                 Collider hit = droneHits[i];
                 if (hit.TryGetComponent(out DroneTarget target))
+                {
+                    Vector3 point = hit.bounds.center;
                     target.DisableTarget();
-                else if (!bladeDamagedBoss && encounter != null)
-                    bladeDamagedBoss = encounter.TryHit(hit, 1);
+                    RunnerEffects.Burst(point, new Color(0.25f, 0.88f, 1f), 10, 4f, 0.08f);
+                }
+                else if (!bladeDamagedBoss && encounter != null && encounter.TryHit(hit, 1))
+                {
+                    bladeDamagedBoss = true;
+                    if (encounter.BossHealth > 0)
+                        RunnerFeedback.Hit(hit.bounds.center, false);
+                }
             }
 
             if (runner.IsFlying)
@@ -116,6 +132,8 @@ namespace RiftRail
             {
                 BladeActive = false;
                 bladeVisual.gameObject.SetActive(false);
+                if (bladeTrail != null)
+                    bladeTrail.emitting = false;
             }
         }
 
@@ -143,11 +161,19 @@ namespace RiftRail
                 if (x < origin || x > origin + PulseRange)
                     continue;
                 if (droneHits[i].TryGetComponent(out DroneTarget target))
+                {
+                    Vector3 point = droneHits[i].bounds.center;
                     target.DisableTarget();
-                else if (encounter != null)
-                    encounter.TryHit(droneHits[i], 2);
+                    RunnerEffects.Burst(point, new Color(0.55f, 1f, 0.62f), 10, 4f, 0.08f);
+                }
+                else if (encounter != null && encounter.TryHit(droneHits[i], 2))
+                {
+                    if (encounter.BossHealth > 0)
+                        RunnerFeedback.Hit(droneHits[i].bounds.center, true);
+                }
             }
 
+            RunnerFeedback.Pulse();
             pulseEndsAt = Time.time + PulseSeconds;
             pulseVisual.position = center;
             pulseVisual.gameObject.SetActive(true);
@@ -155,8 +181,15 @@ namespace RiftRail
 
         private void OnTriggerEnter(Collider other)
         {
-            if (IsRunning && other.TryGetComponent(out EnergyCell cell) && cell.TryCollect())
-                Energy = Mathf.Min(Energy + 1, EnergyCapacity);
+            if (!IsRunning || !other.TryGetComponent(out EnergyCell cell))
+                return;
+
+            Vector3 pickupPosition = cell.transform.position;
+            if (!cell.TryCollect())
+                return;
+
+            Energy = Mathf.Min(Energy + 1, EnergyCapacity);
+            RunnerFeedback.Pickup(pickupPosition);
         }
 
         private void OnRunnerPhaseChanged(RunnerController.RunPhase phase)
@@ -178,6 +211,34 @@ namespace RiftRail
                 bladeVisual.gameObject.SetActive(false);
             if (pulseVisual != null)
                 pulseVisual.gameObject.SetActive(false);
+            if (bladeTrail != null)
+            {
+                bladeTrail.emitting = false;
+                bladeTrail.Clear();
+            }
+        }
+
+        private void SetupBladeTrail()
+        {
+            if (bladeVisual == null)
+                return;
+
+            bladeTrail = bladeVisual.GetComponent<TrailRenderer>();
+            if (bladeTrail == null)
+                bladeTrail = bladeVisual.gameObject.AddComponent<TrailRenderer>();
+
+            bladeTrail.time = 0.16f;
+            bladeTrail.startWidth = 0.18f;
+            bladeTrail.endWidth = 0f;
+            bladeTrail.minVertexDistance = 0.05f;
+            bladeTrail.alignment = LineAlignment.View;
+            bladeTrail.textureMode = LineTextureMode.Stretch;
+            bladeTrail.startColor = new Color(0.35f, 0.95f, 1f, 0.9f);
+            bladeTrail.endColor = new Color(0.20f, 0.55f, 1f, 0f);
+            Shader shader = Shader.Find("Sprites/Default");
+            if (shader != null)
+                bladeTrail.material = new Material(shader);
+            bladeTrail.emitting = false;
         }
     }
 }

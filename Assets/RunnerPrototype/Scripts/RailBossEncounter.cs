@@ -8,11 +8,16 @@ namespace RiftRail
         public enum EncounterState { Waiting, Boss, Flight, Resumed }
 
         private const float TriggerX = 170f;
+        private const float ApproachDistance = 14f;
+        private const float IntroDuration = 1.4f;
+        private const float FirstWarningDuration = 1.8f;
         private const float WarningDuration = 1.2f;
         private const float SweepDuration = 0.3f;
-        private const float RoundDuration = 4.2f;
+        private const float FirstRoundEnd = 4.8f;
+        private const float SecondRoundEnd = 9.0f;
         private const float BossDuration = 12.6f;
         private const float FlightDuration = 6f;
+        private const float WarningLead = 2f;
         private static readonly float[] PickupOffsets = { 6f, 11f, 16f, 21f, 26f, 31f };
 
         [SerializeField] private RunnerController runner;
@@ -27,12 +32,32 @@ namespace RiftRail
 
         private readonly List<GameObject> pickups = new();
         private float elapsed;
+        private float introElapsed;
+        private int announcedRound = -1;
+        private bool sweepAnnounced;
 
         public EncounterState State { get; private set; }
         public int BossHealth { get; private set; }
         public int Round { get; private set; }
         public bool WeakPointOpen => State == EncounterState.Boss && weakPoint.enabled;
         public bool AttacksUpper => Round % 2 == 0;
+        public bool Incoming => State == EncounterState.Waiting
+            && runner.Phase == RunnerController.RunPhase.Running
+            && runner.TrackX >= TriggerX - ApproachDistance;
+        public bool PlayerOnDangerSide => runner != null && runner.IsUnderneath != AttacksUpper;
+        public bool IntroActive => State == EncounterState.Boss && introElapsed < IntroDuration;
+        public float WarningRemaining
+        {
+            get
+            {
+                if (State != EncounterState.Boss)
+                    return 0f;
+                if (IntroActive)
+                    return (IntroDuration - introElapsed) + FirstWarningDuration;
+                float timeInRound = elapsed - RoundStart(Round);
+                return Mathf.Max(0f, WarningForRound(Round) - timeInRound);
+            }
+        }
         public float Remaining => Mathf.Max(0f, BossDuration - elapsed);
         public int DamageScore { get; private set; }
         public int KillScore { get; private set; }
@@ -54,9 +79,12 @@ namespace RiftRail
             {
                 State = EncounterState.Waiting;
                 elapsed = 0f;
+                introElapsed = IntroDuration;
                 Round = 0;
                 BossHealth = 0;
                 DamageScore = KillScore = TimeScore = FlightScore = 0;
+                announcedRound = -1;
+                sweepAnnounced = false;
             }
             else
             {
@@ -75,14 +103,24 @@ namespace RiftRail
                     State = EncounterState.Boss;
                     BossHealth = 3;
                     elapsed = 0f;
+                    introElapsed = 0f;
+                    announcedRound = -1;
+                    sweepAnnounced = false;
                     ShowBossPhase();
                     break;
                 case EncounterState.Boss:
+                    if (introElapsed < IntroDuration)
+                    {
+                        introElapsed = Mathf.Min(IntroDuration, introElapsed + Time.fixedDeltaTime);
+                        ShowBossPhase();
+                        break;
+                    }
+
                     elapsed += Time.fixedDeltaTime;
                     if (elapsed >= BossDuration - 0.0001f)
                     {
                         elapsed = BossDuration;
-                        BeginBonusFlight();
+                        BeginBonusFlight(false);
                     }
                     else
                     {
@@ -103,26 +141,39 @@ namespace RiftRail
 
         private void ShowBossPhase()
         {
-            Round = Mathf.Min(2, Mathf.FloorToInt((elapsed + 0.0001f) / RoundDuration));
-            float timeInRound = elapsed - Round * RoundDuration;
-            bool warning = timeInRound < WarningDuration;
-            bool sweeping = !warning && timeInRound < WarningDuration + SweepDuration;
+            bool intro = introElapsed < IntroDuration;
+            Round = intro ? 0 : RoundForElapsed(elapsed);
+            float timeInRound = intro ? 0f : elapsed - RoundStart(Round);
+            float warningDuration = WarningForRound(Round);
+            bool warning = !intro && timeInRound < warningDuration;
+            bool sweeping = !intro && !warning && timeInRound < warningDuration + SweepDuration;
+            bool telegraph = intro || warning;
             float dangerY = AttacksUpper ? 1f : -1f;
-            Vector3 runnerLine = new Vector3(runner.TrackX, dangerY, 0f);
+            Vector3 linePosition = new Vector3(runner.TrackX + WarningLead, dangerY, 0f);
 
             guardian.transform.position = new Vector3(runner.TrackX + 5.5f, 0f, 0f);
             guardian.SetActive(true);
             weakPoint.transform.localPosition = new Vector3(-0.68f, -dangerY, 0f);
-            weakPoint.gameObject.SetActive(!warning && !sweeping);
-            weakPoint.enabled = !warning && !sweeping;
-            warningLine.transform.position = runnerLine;
-            sweepLine.transform.position = runnerLine;
-            warningLine.SetActive(warning);
+            weakPoint.gameObject.SetActive(!telegraph && !sweeping);
+            weakPoint.enabled = !telegraph && !sweeping;
+            warningLine.transform.position = linePosition;
+            sweepLine.transform.position = linePosition;
+            warningLine.SetActive(telegraph);
             sweepLine.SetActive(sweeping);
+            AnnounceRound(warning, sweeping);
 
             if (sweeping && runner.IsUnderneath != AttacksUpper)
                 runner.FailBossAttack();
         }
+
+        private static float WarningForRound(int round) =>
+            round == 0 ? FirstWarningDuration : WarningDuration;
+
+        private static int RoundForElapsed(float time) =>
+            time < FirstRoundEnd ? 0 : time < SecondRoundEnd ? 1 : 2;
+
+        private static float RoundStart(int round) =>
+            round <= 0 ? 0f : round == 1 ? FirstRoundEnd : SecondRoundEnd;
 
         public bool TryHit(Collider target, int damage)
         {
@@ -136,13 +187,18 @@ namespace RiftRail
             {
                 KillScore = 300;
                 TimeScore = Mathf.FloorToInt(Remaining * 40f);
-                BeginBonusFlight();
+                BeginBonusFlight(true);
             }
             return true;
         }
 
-        private void BeginBonusFlight()
+        private void BeginBonusFlight(bool defeated)
         {
+            if (defeated)
+                RunnerFeedback.BossDefeated(weakPoint.transform.position);
+            else
+                RunnerFeedback.Flight();
+
             HideBoss();
             State = EncounterState.Flight;
             float startX = runner.TrackX;
@@ -171,7 +227,24 @@ namespace RiftRail
                 {
                     FlightScore += 30;
                     pickup.SetActive(false);
+                    RunnerFeedback.Pickup(target);
                 }
+            }
+        }
+
+        private void AnnounceRound(bool warning, bool sweeping)
+        {
+            if (warning && announcedRound != Round)
+            {
+                announcedRound = Round;
+                sweepAnnounced = false;
+                RunnerFeedback.Warning();
+            }
+
+            if (sweeping && !sweepAnnounced)
+            {
+                sweepAnnounced = true;
+                RunnerFeedback.Sweep();
             }
         }
 

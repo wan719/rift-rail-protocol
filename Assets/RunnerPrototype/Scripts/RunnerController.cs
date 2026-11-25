@@ -39,6 +39,9 @@ namespace RiftRail
         private Quaternion flipFromRotation;
         private float flightRemaining;
         private float flightLandingX;
+        private Vector3 visualBaseScale;
+        private float runCycle;
+        private float landingSquash;
 
         public event Action<RunPhase> PhaseChanged;
 
@@ -59,6 +62,8 @@ namespace RiftRail
             body = GetComponent<Rigidbody>();
             capsule = GetComponent<CapsuleCollider>();
             startPosition = body.position;
+            visualBaseScale = visuals.localScale;
+            RunnerAudio.Initialize();
 
             actions = inputActions.FindActionMap("Runner", throwIfNotFound: true);
             startAction = actions.FindAction("Start", throwIfNotFound: true);
@@ -95,6 +100,7 @@ namespace RiftRail
             body.isKinematic = false;
             body.linearVelocity = Vector3.right * runSpeed;
             PhaseChanged?.Invoke(Phase);
+            RunnerFeedback.StartRun();
         }
 
         private void QueueJump(InputAction.CallbackContext _)
@@ -122,6 +128,9 @@ namespace RiftRail
             flipRequested = false;
             jumpDeadline = float.NegativeInfinity;
             Failure = string.Empty;
+            runCycle = 0f;
+            landingSquash = 0f;
+            visuals.localScale = visualBaseScale;
             Phase = RunPhase.Ready;
             PhaseChanged?.Invoke(Phase);
         }
@@ -140,7 +149,7 @@ namespace RiftRail
             Vector3 away = AwayFromRail;
             if (Vector3.Dot(body.position, away) <= 0f)
             {
-                EndRun(RunPhase.Failed, "Missed the track");
+                EndRun(RunPhase.Failed, "掉下轨道");
                 return;
             }
 
@@ -161,6 +170,7 @@ namespace RiftRail
                 {
                     jumpDeadline = float.NegativeInfinity;
                     velocity.y = away.y * jumpSpeed;
+                    RunnerFeedback.Jump();
                 }
             }
 
@@ -173,7 +183,7 @@ namespace RiftRail
         public void FailBossAttack()
         {
             if (Phase == RunPhase.Running && !IsFlying)
-                EndRun(RunPhase.Failed, "Hit by the rail guardian");
+                EndRun(RunPhase.Failed, "被轨道守卫击中");
         }
 
         public void BeginFlight(float duration)
@@ -183,6 +193,9 @@ namespace RiftRail
             flightLandingX = position.x + runSpeed * duration;
             flightRemaining = duration;
             IsFlying = true;
+            runCycle = 0f;
+            landingSquash = 0f;
+            visuals.localScale = visualBaseScale;
             underneath = false;
             animatingFlip = false;
             flipRequested = false;
@@ -262,13 +275,17 @@ namespace RiftRail
             animatingFlip = flipDuration > 0f;
             if (!animatingFlip)
                 visuals.SetLocalPositionAndRotation(Vector3.zero, SideRotation);
+            RunnerFeedback.Flip();
             return true;
         }
 
         private void LateUpdate()
         {
             if (!animatingFlip)
+            {
+                AnimateVisuals();
                 return;
+            }
 
             float progress = Mathf.Clamp01((Time.time - flipStartedAt) / flipDuration);
             if (progress >= 1f)
@@ -284,6 +301,41 @@ namespace RiftRail
             visuals.SetLocalPositionAndRotation(new Vector3(0f, worldY - transform.position.y, cameraSide), rotation);
         }
 
+        private void AnimateVisuals()
+        {
+            if (visuals == null || Phase != RunPhase.Running)
+                return;
+
+            float dt = Time.deltaTime;
+            if (dt <= 0f)
+                return;
+
+            if (IsFlying)
+            {
+                runCycle += dt * 4f;
+                float bob = Mathf.Sin(runCycle) * 0.05f;
+                visuals.SetLocalPositionAndRotation(new Vector3(0f, bob, 0f), Quaternion.Euler(0f, 0f, -9f));
+                visuals.localScale = visualBaseScale;
+                return;
+            }
+
+            float vertical = body.linearVelocity.y;
+            if (vertical < -5f)
+                landingSquash = Mathf.Min(1f, landingSquash + dt * 8f);
+            else
+                landingSquash = Mathf.Max(0f, landingSquash - dt * 5f);
+
+            runCycle += dt * runSpeed * 2.1f;
+            float bounce = Mathf.Abs(Mathf.Sin(runCycle)) * 0.035f;
+            float air = Mathf.Clamp(vertical / Mathf.Max(0.01f, jumpSpeed), -1f, 1f);
+            float lift = air > 0f ? air * 0.06f : 0f;
+            float lean = -5f - air * 4f;
+            visuals.SetLocalPositionAndRotation(new Vector3(0f, bounce + lift, 0f),
+                Quaternion.Euler(0f, 0f, lean));
+            visuals.localScale = new Vector3(visualBaseScale.x * (1f + landingSquash * 0.05f),
+                visualBaseScale.y * (1f - landingSquash * 0.09f), visualBaseScale.z);
+        }
+
         private void OnTriggerEnter(Collider other)
         {
             if (Phase != RunPhase.Running || IsFlying)
@@ -293,7 +345,7 @@ namespace RiftRail
                 EndRun(RunPhase.Complete, string.Empty);
             else if ((obstacleMask.value & (1 << other.gameObject.layer)) != 0)
                 EndRun(RunPhase.Failed, other.TryGetComponent<DroneTarget>(out _)
-                    ? "Hit a drone" : "Hit an obstacle");
+                    ? "撞上无人机" : "撞上障碍");
         }
 
         private void EndRun(RunPhase phase, string reason)
@@ -301,6 +353,8 @@ namespace RiftRail
             Phase = phase;
             Failure = reason;
             StopBody();
+            if (phase == RunPhase.Failed)
+                RunnerFeedback.Fail();
             PhaseChanged?.Invoke(Phase);
         }
 

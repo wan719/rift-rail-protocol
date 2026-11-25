@@ -8,6 +8,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 
 public class RunnerEndlessTests
 {
@@ -345,6 +346,17 @@ public class RunnerEndlessTests
         runner.position = new Vector3(x, runner.position.y, 0f);
     }
 
+    private IEnumerator StartBossAt(float x)
+    {
+        Component track = GameObject.Find("Endless Track").GetComponent("EndlessTrack");
+        Assert.That(track, Is.Not.Null);
+        FieldInfo seed = track.GetType().GetField("seed", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.That(seed, Is.Not.Null);
+        seed.SetValue(track, 42);
+        yield return Tap(Key.R);
+        yield return StartAt(x);
+    }
+
     private Collider DroneAt(float x)
     {
         foreach (var collider in segments.GetComponentsInChildren<Collider>())
@@ -456,6 +468,88 @@ public class RunnerEndlessTests
         yield return WaitFor(() => BossState(boss) == "Resumed");
         AssertSafeResume(start);
         yield return RunPast300();
+    }
+
+    [UnityTest]
+    public IEnumerator FirstBossAnnouncesApproachThenGivesTimeToReadAndShift()
+    {
+        Component boss = GetBoss();
+        yield return StartBossAt(162f);
+        yield return null;
+
+        Assert.That(CombatValue<bool>(boss, "Incoming"), Is.True);
+        var panel = GameObject.Find("Encounter Status");
+        Assert.That(panel, Is.Not.Null, "The approach banner should be visible before the boss.");
+        Assert.That(panel.activeSelf, Is.True);
+        Text hint = GameObject.Find("Encounter Hint").GetComponent<Text>();
+        Assert.That(hint.text, Does.Contain("前方"));
+
+        yield return WaitFor(() => BossState(boss) == "Boss" || runner.isKinematic);
+        Assert.That(runner.isKinematic, Is.False,
+            $"The runner stopped at {runner.position} before reaching the boss.");
+        Assert.That(CombatValue<bool>(boss, "IntroActive"), Is.True);
+        yield return null;
+        Assert.That(hint.text, Does.Contain("上方轨道"));
+        Assert.That(hint.text, Does.Contain("按 Shift 向下"));
+
+        float introStarted = Time.time;
+        yield return WaitFor(() => !CombatValue<bool>(boss, "IntroActive"));
+        Assert.That(Time.time - introStarted, Is.GreaterThan(1.1f),
+            "The first sweep must wait for the intro to finish.");
+        yield return null;
+
+        Assert.That(CombatValue<float>(boss, "WarningRemaining"), Is.GreaterThan(1.5f));
+        Assert.That(CombatValue<float>(boss, "WarningRemaining"), Is.LessThanOrEqualTo(1.8f));
+        Transform warning = GameObject.Find("Sweep warning").transform;
+        Assert.That(warning.gameObject.activeSelf, Is.True);
+        Assert.That(warning.position.x, Is.GreaterThan(runner.position.x + 1f),
+            "The sweep line should be ahead of the runner, not hidden underneath.");
+        Assert.That(hint.text, Does.Contain("上方横扫"));
+        Assert.That(hint.text, Does.Contain("按 Shift 向下"));
+
+        if (runner.position.y > 0f)
+            yield return Tap(Key.LeftShift);
+        yield return WaitFor(() => runner.position.y < 0f);
+        yield return WaitFor(() => CombatValue<bool>(boss, "WeakPointOpen"));
+        yield return null;
+        Assert.That(runner.isKinematic, Is.False, "The player should survive the first sweep after shifting.");
+        Assert.That(BossState(boss), Is.EqualTo("Boss"));
+        Assert.That(hint.text, Does.Contain("弱点开启"));
+    }
+
+    [UnityTest]
+    public IEnumerator BossIntroTellsAnAlreadySafePlayerToHold()
+    {
+        Component boss = GetBoss();
+        yield return StartBossAt(162f);
+        yield return WaitFor(() => BossState(boss) == "Boss");
+        Assert.That(CombatValue<bool>(boss, "IntroActive"), Is.True);
+        Assert.That(runner.position.y, Is.GreaterThan(0f));
+
+        yield return Tap(Key.LeftShift);
+        yield return WaitFor(() => runner.position.y < 0f);
+        yield return null;
+
+        Text hint = GameObject.Find("Encounter Hint").GetComponent<Text>();
+        Assert.That(hint.text, Does.Contain("上方轨道"));
+        Assert.That(hint.text, Does.Contain("保持位置"));
+        Assert.That(hint.text, Does.Not.Contain("按 Shift 向下"));
+    }
+
+    [UnityTest]
+    public IEnumerator StayingOnTheFirstSweptRailStillFailsTheRun()
+    {
+        Component boss = GetBoss();
+        yield return StartAt(169f);
+        yield return WaitFor(() => BossState(boss) == "Boss");
+        Assert.That(runner.position.y, Is.GreaterThan(0f),
+            "The first sweep is the upper rail; this test must start there.");
+        yield return WaitFor(() => runner.isKinematic);
+
+        Component controller = runner.GetComponent("RunnerController");
+        Assert.That(controller, Is.Not.Null);
+        Assert.That(CombatValue<string>(controller, "Failure"), Is.EqualTo("被轨道守卫击中"));
+        Assert.That(BossState(boss), Is.EqualTo("Resumed"));
     }
 
     private static float FlightOrigin()
@@ -611,12 +705,15 @@ public class RunnerEndlessTests
         yield return null;
     }
 
-    private static IEnumerator WaitFor(Func<bool> condition)
+    private static IEnumerator WaitFor(Func<bool> condition,
+        [System.Runtime.CompilerServices.CallerMemberName] string caller = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         float timeout = Time.realtimeSinceStartup + 8f;
         while (!condition())
         {
-            Assert.That(Time.realtimeSinceStartup, Is.LessThan(timeout), "Run stopped progressing.");
+            Assert.That(Time.realtimeSinceStartup, Is.LessThan(timeout),
+                $"Run stopped progressing in {caller} at line {line}.");
             yield return new WaitForFixedUpdate();
         }
     }

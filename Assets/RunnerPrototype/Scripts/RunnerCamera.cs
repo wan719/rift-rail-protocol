@@ -2,16 +2,107 @@ using UnityEngine;
 
 namespace RiftRail
 {
+    /// <summary>
+    /// Side-view follow camera with a readable amount of speed feedback:
+    /// a slight look-ahead, a wider frame during the boss and flight, and short shakes on impacts.
+    /// </summary>
     public sealed class RunnerCamera : MonoBehaviour
     {
         [SerializeField] private Transform runner;
         [SerializeField, Min(0f)] private float lookAhead = 3.5f;
+        [SerializeField] private RailBossEncounter encounter;
+        [SerializeField, Min(0f)] private float followSharpness = 8f;
+        [SerializeField, Min(0f)] private float zoomSharpness = 4f;
+        [SerializeField, Min(0f)] private float bossOrthoSize = 5.75f;
+        [SerializeField, Min(0f)] private float flightOrthoSize = 6.15f;
+
+        private Camera view;
+        private RunnerController runnerController;
+        private float baseY;
+        private float baseZ;
+        private float baseOrthoSize;
+        private float focusX;
+        private float shakeStrength;
+        private float shakeRemaining;
+        private float shakeDuration;
+
+        public static RunnerCamera Instance { get; private set; }
+
+        private void Awake()
+        {
+            view = GetComponent<Camera>();
+            if (view != null)
+                baseOrthoSize = view.orthographicSize;
+            baseY = transform.position.y;
+            baseZ = transform.position.z;
+            if (encounter == null)
+                encounter = FindFirstObjectByType<RailBossEncounter>();
+            if (runner != null)
+                runnerController = runner.GetComponent<RunnerController>();
+            if (runnerController == null)
+                runnerController = FindFirstObjectByType<RunnerController>();
+            if (runnerController != null)
+            {
+                runner = runnerController.transform;
+                focusX = runner.position.x + lookAhead;
+            }
+        }
+
+        private void OnEnable() => Instance = this;
+
+        private void OnDisable()
+        {
+            if (Instance == this)
+                Instance = null;
+        }
+
+        public void Shake(float strength, float duration)
+        {
+            if (strength <= 0f || duration <= 0f)
+                return;
+
+            shakeStrength = Mathf.Max(shakeStrength, strength);
+            shakeRemaining = Mathf.Max(shakeRemaining, duration);
+            shakeDuration = Mathf.Max(shakeDuration, duration);
+        }
 
         private void LateUpdate()
         {
-            Vector3 view = transform.position;
-            view.x = runner.position.x + lookAhead;
-            transform.position = view;
+            if (runnerController == null)
+                return;
+
+            float dt = Time.deltaTime;
+            float targetX = runner.position.x + lookAhead + (runnerController.IsFlying ? 1.1f : 0f);
+            if (runnerController.Phase == RunnerController.RunPhase.Ready)
+                focusX = targetX;
+            else
+                focusX = Mathf.Lerp(focusX, targetX, 1f - Mathf.Exp(-followSharpness * dt));
+
+            if (view != null)
+            {
+                float targetSize = baseOrthoSize;
+                if (encounter != null)
+                {
+                    if (encounter.State == RailBossEncounter.EncounterState.Boss)
+                        targetSize = bossOrthoSize;
+                    else if (encounter.State == RailBossEncounter.EncounterState.Flight)
+                        targetSize = flightOrthoSize;
+                }
+                view.orthographicSize = Mathf.Lerp(view.orthographicSize, targetSize,
+                    1f - Mathf.Exp(-zoomSharpness * dt));
+            }
+
+            Vector2 jolt = Vector2.zero;
+            if (shakeRemaining > 0f)
+            {
+                float decay = Mathf.Clamp01(shakeRemaining / Mathf.Max(0.01f, shakeDuration));
+                jolt = Random.insideUnitCircle * (shakeStrength * decay);
+                shakeRemaining = Mathf.Max(0f, shakeRemaining - dt);
+                if (shakeRemaining <= 0f)
+                    shakeStrength = 0f;
+            }
+
+            transform.position = new Vector3(focusX + jolt.x, baseY + jolt.y, baseZ);
         }
     }
 }
