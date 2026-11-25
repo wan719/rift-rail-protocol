@@ -62,7 +62,7 @@ public class RunnerEndlessTests
     }
 
     [UnityTest]
-    public IEnumerator RunsBeyond250MetresAndReusesSegments()
+    public IEnumerator RunsBeyond300MetresWithoutSkillsAndReusesSegments()
     {
         Assert.That(SceneUtility.GetScenePathByBuildIndex(0), Does.EndWith("/RunnerEndless.unity"));
         Component track = segments.parent.GetComponent("EndlessTrack");
@@ -78,7 +78,7 @@ public class RunnerEndlessTests
         bool reused = false;
         var combinations = new HashSet<string>();
         string previous = null;
-        for (int index = 0; index <= 10; index++)
+        for (int index = 0; index <= 6; index++)
         {
             float start = index * 24f;
             yield return Reach(start + 1f);
@@ -150,11 +150,34 @@ public class RunnerEndlessTests
             }
         }
 
-        yield return Reach(255f);
+        Component boss = GetBoss();
+        yield return WaitFor(() => BossState(boss) == "Boss");
+        for (int round = 0; round < 3; round++)
+            yield return DodgeSweep(boss, round);
+
+        yield return WaitFor(() =>
+        {
+            int active = 0;
+            foreach (Transform instance in segments)
+            {
+                if (!instance.gameObject.activeSelf)
+                    continue;
+                active++;
+                int id = instance.gameObject.GetInstanceID();
+                float x = instance.position.x;
+                if (placements.TryGetValue(id, out float oldX) && Mathf.Abs(x - oldX) > 0.1f)
+                    reused = true;
+                placements[id] = x;
+            }
+            Assert.That(active, Is.LessThanOrEqualTo(5));
+            return BossState(boss) == "Flight";
+        });
+        yield return WaitFor(() => BossState(boss) == "Resumed");
+        yield return RunPast300();
         Assert.That(runner.linearVelocity.x, Is.EqualTo(6f).Within(0.1f));
         Assert.That(reused, Is.True, "No discarded track instance was placed again.");
         Assert.That(PlayerPrefs.HasKey(BestKey), Is.False);
-        Assert.That(combinations, Is.EquivalentTo(new[] { "GapUpperBarrier", "GapLowerBarrier" }));
+        Assert.That(combinations.Count, Is.EqualTo(1));
         for (int attempt = 0; attempt < 3; attempt++)
         {
             yield return Tap(Key.R);
@@ -330,6 +353,204 @@ public class RunnerEndlessTests
 
         Assert.Fail($"Drone at {x} m was not found.");
         return null;
+    }
+
+    [UnityTest]
+    public IEnumerator BladeCanWinAllThreeBossWindowsAndAllSixFlightTargetsCanBeCollected()
+    {
+        Component boss = GetBoss();
+        yield return StartAt(169f);
+        yield return WaitFor(() => BossState(boss) == "Boss");
+        for (int round = 0; round < 3; round++)
+        {
+            yield return DodgeSweep(boss, round);
+            yield return WaitFor(() => CombatValue<bool>(boss, "WeakPointOpen"));
+            yield return Tap(Key.J);
+            int damage = (round + 1) * 100;
+            yield return WaitFor(() => CombatValue<int>(boss, "DamageScore") >= damage);
+        }
+
+        Assert.That(BossState(boss), Is.EqualTo("Flight"));
+        Assert.That(CombatValue<int>(boss, "DamageScore"), Is.EqualTo(300));
+        Assert.That(CombatValue<int>(boss, "KillScore"), Is.EqualTo(300));
+        Assert.That(CombatValue<int>(boss, "TimeScore"), Is.InRange(1, 115));
+        float start = FlightOrigin();
+        for (int i = 0; i < 6; i++)
+        {
+            var input = i % 2 == 0 ? new KeyboardState() : new KeyboardState(Key.Space);
+            InputSystem.QueueStateEvent(keyboard, input);
+            float pickupX = start + 6f + 5f * i;
+            yield return WaitFor(() => runner.position.x > pickupX + 0.65f);
+            Assert.That(CombatValue<int>(boss, "FlightScore"), Is.EqualTo(30 * (i + 1)));
+        }
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return WaitFor(() => BossState(boss) == "Resumed");
+        Assert.That(runner.isKinematic, Is.False);
+        Assert.That(runner.position.y, Is.InRange(0.95f, 1.1f));
+        AssertSafeResume(start);
+        yield return RunPast300();
+    }
+
+    [UnityTest]
+    public IEnumerator ChargedPulseShortensBossFightAndRestartClearsFlight()
+    {
+        Component boss = GetBoss();
+        Component combat = GetCombat();
+        yield return StartAt(73f);
+        yield return Reach(82f);
+        yield return Tap(Key.LeftShift);
+        yield return Reach(89f);
+        runner.position = new Vector3(121f, runner.position.y, 0f);
+        yield return Reach(129.5f);
+        Assert.That(CombatValue<int>(combat, "Energy"), Is.EqualTo(6));
+        runner.position = new Vector3(169f, runner.position.y, 0f);
+        yield return WaitFor(() => BossState(boss) == "Boss");
+        yield return DodgeSweep(boss, 0);
+        yield return WaitFor(() => CombatValue<bool>(boss, "WeakPointOpen"));
+        yield return Tap(Key.K);
+        Assert.That(CombatValue<int>(boss, "DamageScore"), Is.EqualTo(200));
+        yield return Tap(Key.J);
+        yield return WaitFor(() => BossState(boss) == "Flight");
+        Assert.That(CombatValue<int>(boss, "TimeScore"), Is.GreaterThan(300));
+        yield return Tap(Key.R);
+        AssertReady();
+        Assert.That(BossState(boss), Is.EqualTo("Waiting"));
+        Assert.That(CombatValue<int>(boss, "Score"), Is.Zero);
+        Assert.That(GameObject.Find("Flight Pickup"), Is.Null);
+    }
+
+    [UnityTest]
+    public IEnumerator BossTimeoutKeepsDamagePointsAndAHitEndsTheRun()
+    {
+        Component boss = GetBoss();
+        yield return StartAt(169f);
+        yield return WaitFor(() => BossState(boss) == "Boss");
+        yield return Tap(Key.R);
+        AssertReady();
+        Assert.That(BossState(boss), Is.EqualTo("Waiting"));
+        Assert.That(GameObject.Find("Rail Guardian"), Is.Null);
+
+        yield return StartAt(169f);
+        yield return WaitFor(() => BossState(boss) == "Boss");
+        yield return WaitFor(() => runner.isKinematic);
+        Assert.That(GameObject.Find("Flight Shuttle"), Is.Null);
+        yield return Tap(Key.R);
+
+        yield return StartAt(169f);
+        yield return WaitFor(() => BossState(boss) == "Boss");
+        for (int round = 0; round < 3; round++)
+        {
+            yield return DodgeSweep(boss, round);
+            if (round == 0)
+            {
+                yield return WaitFor(() => CombatValue<bool>(boss, "WeakPointOpen"));
+                yield return Tap(Key.J);
+                yield return WaitFor(() => CombatValue<int>(boss, "DamageScore") == 100);
+            }
+        }
+        yield return WaitFor(() => BossState(boss) == "Flight");
+        Assert.That(CombatValue<int>(boss, "DamageScore"), Is.EqualTo(100));
+        Assert.That(CombatValue<int>(boss, "KillScore"), Is.Zero);
+        Assert.That(CombatValue<int>(boss, "TimeScore"), Is.Zero);
+        float start = FlightOrigin();
+        yield return WaitFor(() => BossState(boss) == "Resumed");
+        AssertSafeResume(start);
+        yield return RunPast300();
+    }
+
+    private static float FlightOrigin()
+    {
+        Transform targets = GameObject.Find("Flight Targets").transform;
+        Assert.That(targets.childCount, Is.EqualTo(6));
+        float firstX = float.PositiveInfinity;
+        foreach (Transform target in targets)
+            firstX = Mathf.Min(firstX, target.position.x);
+        return firstX - 6f;
+    }
+
+    private void AssertSafeResume(float flightStart)
+    {
+        float landingX = flightStart + 36f;
+        Assert.That(runner.position.x, Is.EqualTo(landingX).Within(0.36f));
+        float boundary = Mathf.Ceil((landingX + 6f) / 24f) * 24f;
+        Transform firstNormal = null;
+        foreach (Transform segment in segments)
+        {
+            if (!segment.gameObject.activeSelf)
+                continue;
+            float x = segment.position.x;
+            if (x + 24f > landingX && x < boundary)
+                Assert.That(segment.name, Is.EqualTo("Straight"));
+            if (Mathf.Abs(x - boundary) < 0.01f)
+                firstNormal = segment;
+        }
+        Assert.That(firstNormal, Is.Not.Null);
+        Assert.That(firstNormal.name, Is.Not.EqualTo("Straight"));
+    }
+
+    private Component GetBoss()
+    {
+        Component boss = GameObject.Find("Boss Encounter")?.GetComponent("RailBossEncounter");
+        Assert.That(boss, Is.Not.Null, "Wire the rail guardian and bonus flight into RunnerEndless.");
+        return boss;
+    }
+
+    private string BossState(Component boss) => CombatValue<object>(boss, "State").ToString();
+
+    private IEnumerator DodgeSweep(Component boss, int round)
+    {
+        yield return WaitFor(() => CombatValue<int>(boss, "Round") == round);
+        bool dangerUpper = round % 2 == 0;
+        if ((runner.position.y > 0f) == dangerUpper)
+            yield return Tap(Key.LeftShift);
+    }
+
+    private IEnumerator RunPast300()
+    {
+        int index = Mathf.FloorToInt(runner.position.x / 24f);
+        for (; runner.position.x < 303f; index++)
+        {
+            float start = index * 24f;
+            yield return Reach(start + 1f);
+            Transform segment = null;
+            foreach (Transform candidate in segments)
+                if (candidate.gameObject.activeSelf && Mathf.Abs(candidate.position.x - start) < 0.01f)
+                    segment = candidate;
+            Assert.That(segment, Is.Not.Null);
+            yield return PassSegment(segment.name, start);
+        }
+    }
+
+    private IEnumerator PassSegment(string kind, float start)
+    {
+        if (kind == "DroneSolo" && runner.position.y > 0f)
+        {
+            yield return Reach(start + 12f);
+            yield return Tap(Key.LeftShift);
+        }
+        if (kind == "DronePair")
+        {
+            if (runner.position.y > 0f)
+            {
+                yield return Reach(start + 10f);
+                yield return Tap(Key.LeftShift);
+            }
+            yield return Reach(start + 14.25f);
+            yield return Tap(Key.LeftShift);
+        }
+        bool combo = kind.StartsWith("Gap") && kind.EndsWith("Barrier");
+        if (kind.StartsWith("Gap"))
+        {
+            float gapStart = start + (combo ? 7f : 10f);
+            yield return Reach(gapStart - 1.35f);
+            yield return Tap(Key.Space);
+            yield return Reach(gapStart + 3.55f);
+        }
+        if (kind.EndsWith("Barrier") && (runner.position.y > 0f) == kind.Contains("Upper"))
+        {
+            yield return Reach(start + (combo ? 12.5f : 8.5f));
+            yield return Tap(Key.LeftShift);
+        }
     }
 
     private IEnumerator ShiftAt(float x)

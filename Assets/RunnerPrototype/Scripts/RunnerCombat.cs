@@ -15,7 +15,8 @@ namespace RiftRail
 
         [SerializeField] private RunnerController runner;
         [SerializeField] private InputActionAsset inputActions;
-        [SerializeField] private LayerMask droneMask;
+        [SerializeField] private LayerMask targetMask;
+        [SerializeField] private RailBossEncounter encounter;
         [SerializeField] private Transform bladeVisual;
         [SerializeField] private Transform pulseVisual;
 
@@ -26,6 +27,7 @@ namespace RiftRail
         private float bladeStartedAt;
         private float bladeOriginX;
         private float bladeHeight;
+        private bool bladeDamagedBoss;
         private Vector3 bladePosition;
         private float pulseEndsAt;
 
@@ -33,7 +35,7 @@ namespace RiftRail
         public float WeaponCooldown => Mathf.Max(0f, weaponReadyAt - Time.time);
         public bool BladeActive { get; private set; }
 
-        private bool IsRunning => runner.Phase == RunnerController.RunPhase.Running;
+        private bool IsRunning => runner.Phase == RunnerController.RunPhase.Running && !runner.IsFlying;
 
         private void Awake()
         {
@@ -68,12 +70,19 @@ namespace RiftRail
             bladeOriginX = runner.TrackX + 0.45f;
             bladePosition = new Vector3(bladeOriginX, bladeHeight, 0f);
             bladeVisual.position = bladePosition;
+            bladeDamagedBoss = false;
             BladeActive = true;
             bladeVisual.gameObject.SetActive(true);
         }
 
         private void FixedUpdate()
         {
+            if (!IsRunning)
+            {
+                if (BladeActive || pulseVisual.gameObject.activeSelf)
+                    CancelEffects();
+                return;
+            }
             if (!BladeActive)
                 return;
 
@@ -84,11 +93,22 @@ namespace RiftRail
                 ? Mathf.Lerp(bladeOriginX, furthestX, leg)
                 : Mathf.Lerp(furthestX, runner.TrackX + 0.45f, leg - 1f);
             var next = new Vector3(nextX, bladeHeight, 0f);
-            int count = Physics.OverlapCapsuleNonAlloc(bladePosition, next, 0.28f, droneHits, droneMask,
+            int count = Physics.OverlapCapsuleNonAlloc(bladePosition, next, 0.28f, droneHits, targetMask,
                 QueryTriggerInteraction.Collide);
             for (int i = 0; i < count; i++)
-                if (droneHits[i].TryGetComponent(out DroneTarget target))
+            {
+                Collider hit = droneHits[i];
+                if (hit.TryGetComponent(out DroneTarget target))
                     target.DisableTarget();
+                else if (!bladeDamagedBoss && encounter != null)
+                    bladeDamagedBoss = encounter.TryHit(hit, 1);
+            }
+
+            if (runner.IsFlying)
+            {
+                CancelEffects();
+                return;
+            }
 
             bladePosition = next;
             bladeVisual.position = next;
@@ -116,12 +136,16 @@ namespace RiftRail
             float origin = runner.TrackX;
             var center = new Vector3(origin + PulseRange * 0.5f, 0f, 0f);
             int count = Physics.OverlapBoxNonAlloc(center, new Vector3(PulseRange * 0.5f, 2.4f, 0.8f),
-                droneHits, Quaternion.identity, droneMask, QueryTriggerInteraction.Collide);
+                droneHits, Quaternion.identity, targetMask, QueryTriggerInteraction.Collide);
             for (int i = 0; i < count; i++)
             {
                 float x = droneHits[i].transform.position.x;
-                if (x >= origin && x <= origin + PulseRange && droneHits[i].TryGetComponent(out DroneTarget target))
+                if (x < origin || x > origin + PulseRange)
+                    continue;
+                if (droneHits[i].TryGetComponent(out DroneTarget target))
                     target.DisableTarget();
+                else if (encounter != null)
+                    encounter.TryHit(droneHits[i], 2);
             }
 
             pulseEndsAt = Time.time + PulseSeconds;

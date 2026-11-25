@@ -37,12 +37,17 @@ namespace RiftRail
         private float flipStartedAt;
         private float flipFromY;
         private Quaternion flipFromRotation;
+        private float flightRemaining;
+        private float flightLandingX;
 
         public event Action<RunPhase> PhaseChanged;
 
         public RunPhase Phase { get; private set; }
         public string Failure { get; private set; }
         public bool IsUnderneath => underneath;
+        public bool IsFlying { get; private set; }
+        public float RunSpeed => runSpeed;
+        public float TrackY => body.position.y;
         public float TrackX => body.position.x;
         public int Distance => Mathf.Max(0, Mathf.FloorToInt(TrackX - startPosition.x));
 
@@ -94,13 +99,13 @@ namespace RiftRail
 
         private void QueueJump(InputAction.CallbackContext _)
         {
-            if (Phase == RunPhase.Running)
+            if (Phase == RunPhase.Running && !IsFlying)
                 jumpDeadline = Time.time + 0.10f;
         }
 
         private void QueueFlip(InputAction.CallbackContext _)
         {
-            if (Phase == RunPhase.Running)
+            if (Phase == RunPhase.Running && !IsFlying)
                 flipRequested = true;
         }
 
@@ -109,6 +114,7 @@ namespace RiftRail
         private void ResetRun()
         {
             StopBody();
+            IsFlying = false;
             body.position = startPosition;
             underneath = false;
             animatingFlip = false;
@@ -124,6 +130,12 @@ namespace RiftRail
         {
             if (Phase != RunPhase.Running)
                 return;
+
+            if (IsFlying)
+            {
+                AdvanceFlight();
+                return;
+            }
 
             Vector3 away = AwayFromRail;
             if (Vector3.Dot(body.position, away) <= 0f)
@@ -156,6 +168,46 @@ namespace RiftRail
             velocity.z = 0f;
             body.linearVelocity = velocity;
             body.AddForce(-away * railGravity, ForceMode.Acceleration);
+        }
+
+        public void FailBossAttack()
+        {
+            if (Phase == RunPhase.Running && !IsFlying)
+                EndRun(RunPhase.Failed, "Hit by the rail guardian");
+        }
+
+        public void BeginFlight(float duration)
+        {
+            StopBody();
+            Vector3 position = body.position;
+            flightLandingX = position.x + runSpeed * duration;
+            flightRemaining = duration;
+            IsFlying = true;
+            underneath = false;
+            animatingFlip = false;
+            flipRequested = false;
+            jumpDeadline = float.NegativeInfinity;
+            visuals.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            body.position = new Vector3(position.x, 2.6f, 0f);
+        }
+
+        private void AdvanceFlight()
+        {
+            float step = Time.fixedDeltaTime;
+            flightRemaining -= step;
+            if (flightRemaining <= 0.0001f)
+            {
+                body.position = new Vector3(flightLandingX, startPosition.y, 0f);
+                body.isKinematic = false;
+                body.linearVelocity = Vector3.right * runSpeed;
+                IsFlying = false;
+                return;
+            }
+
+            Vector3 position = body.position;
+            float vertical = jumpAction.IsPressed() ? 3f : -3f;
+            float y = Mathf.Clamp(position.y + vertical * step, 1.6f, 4f);
+            body.MovePosition(new Vector3(position.x + runSpeed * step, y, 0f));
         }
 
         private bool TryGetSupport(Vector3 away, out RaycastHit hit)
@@ -234,7 +286,7 @@ namespace RiftRail
 
         private void OnTriggerEnter(Collider other)
         {
-            if (Phase != RunPhase.Running)
+            if (Phase != RunPhase.Running || IsFlying)
                 return;
 
             if (other == goal)

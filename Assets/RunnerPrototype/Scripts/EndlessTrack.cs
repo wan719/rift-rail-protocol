@@ -29,6 +29,7 @@ namespace RiftRail
         private System.Random random;
         private int nextIndex;
         private int previousKind;
+        private int resumeIndex = int.MaxValue;
 
         public int BestDistance { get; private set; }
 
@@ -98,6 +99,7 @@ namespace RiftRail
 
             random = seed == 0 ? new System.Random() : new System.Random(seed);
             nextIndex = 0;
+            resumeIndex = int.MaxValue;
             previousKind = -1;
             UpdateWindow();
         }
@@ -127,10 +129,33 @@ namespace RiftRail
             }
         }
 
+        public void ResumeNormalTrack(float landingX)
+        {
+            resumeIndex = Mathf.CeilToInt((landingX + 6f) / SegmentLength);
+            float boundary = resumeIndex * SegmentLength;
+            int count = active.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var placement = active.Dequeue();
+                if (placement.EndX <= boundary)
+                    active.Enqueue(placement);
+                else
+                    pools[placement.Kind].Release(placement.Instance);
+            }
+
+            nextIndex = Mathf.Min(nextIndex, resumeIndex);
+            previousKind = 0;
+            UpdateWindow();
+        }
+
         private int PickKind()
         {
             if (nextIndex < Opening.Length)
                 return Opening[nextIndex];
+
+            // An uninterrupted rail begins at 168 m and remains through the predicted landing.
+            if (nextIndex >= 7 && nextIndex < resumeIndex)
+                return 0;
 
             const int droneSolo = 6;
             if (nextIndex == 3)
