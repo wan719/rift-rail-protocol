@@ -14,7 +14,8 @@ namespace RiftRail
 
         private static readonly string[] PrefabNames =
         {
-            "Straight", "Gap", "UpperBarrier", "LowerBarrier", "GapUpperBarrier", "GapLowerBarrier"
+            "Straight", "Gap", "UpperBarrier", "LowerBarrier", "GapUpperBarrier", "GapLowerBarrier",
+            "DroneSolo", "DronePair"
         };
 
         private static readonly int[] Opening = { 1, 2, 3 };
@@ -130,6 +131,14 @@ namespace RiftRail
         {
             if (nextIndex < Opening.Length)
                 return Opening[nextIndex];
+
+            const int droneSolo = 6;
+            if (nextIndex == 3)
+                return droneSolo;
+            if (nextIndex == 5)
+                return droneSolo + 1;
+            if (nextIndex >= 9 && (nextIndex - 9) % 4 == 0)
+                return droneSolo + ((nextIndex - 9) / 4) % 2;
 
             const int ordinaryCount = 4;
             if (nextIndex >= 6 && nextIndex % 2 == 0)

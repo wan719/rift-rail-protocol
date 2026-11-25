@@ -42,6 +42,7 @@ namespace RiftRail
 
         public RunPhase Phase { get; private set; }
         public string Failure { get; private set; }
+        public bool IsUnderneath => underneath;
         public float TrackX => body.position.x;
         public int Distance => Mathf.Max(0, Mathf.FloorToInt(TrackX - startPosition.x));
 
@@ -239,7 +240,8 @@ namespace RiftRail
             if (other == goal)
                 EndRun(RunPhase.Complete, string.Empty);
             else if ((obstacleMask.value & (1 << other.gameObject.layer)) != 0)
-                EndRun(RunPhase.Failed, "Hit an obstacle");
+                EndRun(RunPhase.Failed, other.TryGetComponent<DroneTarget>(out _)
+                    ? "Hit a drone" : "Hit an obstacle");
         }
 
         private void EndRun(RunPhase phase, string reason)

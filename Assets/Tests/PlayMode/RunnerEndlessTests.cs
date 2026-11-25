@@ -105,6 +105,22 @@ public class RunnerEndlessTests
             previous = kind;
             if (index < 3)
                 Assert.That(kind, Is.EqualTo(new[] { "Gap", "UpperBarrier", "LowerBarrier" }[index]));
+
+            if (kind == "DroneSolo" && runner.position.y > 0f)
+            {
+                yield return Reach(start + 12f);
+                yield return Tap(Key.LeftShift);
+            }
+            if (kind == "DronePair")
+            {
+                if (runner.position.y > 0f)
+                {
+                    yield return Reach(start + 10f);
+                    yield return Tap(Key.LeftShift);
+                }
+                yield return Reach(start + 14.25f);
+                yield return Tap(Key.LeftShift);
+            }
             bool combo = kind.StartsWith("Gap") && kind.EndsWith("Barrier");
             Assert.That(combo, Is.EqualTo(index >= 6 && index % 2 == 0));
             bool dangerOnTop = kind.Contains("Upper");
@@ -192,6 +208,128 @@ public class RunnerEndlessTests
         yield return Reach(5f);
         yield return ShiftAt(10f);
         Assert.That(runner.position.y, Is.GreaterThan(0f), "Shift worked at an exposed gap edge.");
+    }
+
+    [UnityTest]
+    public IEnumerator BladeReturnsOnItsLaunchSideAndResetClearsCooldown()
+    {
+        Component combat = GetCombat();
+        yield return StartAt(122f);
+        yield return Reach(128f);
+        Collider upper = DroneAt(133f);
+        Collider lower = DroneAt(137f);
+        yield return Tap(Key.J);
+        Assert.That(CombatValue<float>(combat, "WeaponCooldown"), Is.GreaterThan(3f));
+        yield return Tap(Key.LeftShift);
+        yield return Reach(131.5f);
+        Assert.That(upper.enabled, Is.False);
+        Assert.That(lower.enabled, Is.True);
+        Assert.That(CombatValue<bool>(combat, "BladeActive"), Is.True);
+        float prior = CombatValue<float>(combat, "WeaponCooldown");
+        yield return Tap(Key.J);
+        Assert.That(CombatValue<float>(combat, "WeaponCooldown"), Is.LessThan(prior));
+
+        yield return Tap(Key.R);
+        AssertReady();
+        Assert.That(CombatValue<float>(combat, "WeaponCooldown"), Is.Zero);
+        Assert.That(CombatValue<int>(combat, "Energy"), Is.Zero);
+        Assert.That(CombatValue<bool>(combat, "BladeActive"), Is.False);
+
+        yield return StartAt(122f);
+        yield return Reach(126f);
+        upper = DroneAt(133f);
+        lower = DroneAt(137f);
+        Assert.That(upper.enabled && lower.enabled, Is.True);
+        yield return Tap(Key.LeftShift);
+        yield return Reach(129f);
+        yield return Tap(Key.Space);
+        yield return Tap(Key.J);
+        yield return Reach(134f);
+        Assert.That(lower.enabled, Is.False);
+        Assert.That(upper.enabled, Is.True);
+        Assert.That(runner.linearVelocity.x, Is.EqualTo(6f).Within(0.1f));
+    }
+
+    [UnityTest]
+    public IEnumerator BladeTravelsEightMetresAndRechargesDuringTheRun()
+    {
+        Component combat = GetCombat();
+        yield return StartAt(73f);
+        yield return Reach(78f);
+        float castX = runner.position.x;
+        yield return Tap(Key.J);
+        Transform blade = GameObject.Find("Magnetic Blade").transform;
+        float furthest = blade.position.x;
+        while (CombatValue<bool>(combat, "BladeActive"))
+        {
+            furthest = Mathf.Max(furthest, blade.position.x);
+            yield return null;
+        }
+        Assert.That(furthest - castX, Is.InRange(7.6f, 9.1f), "Blade range must be measured from launch.");
+
+        if (DroneAt(87.5f).enabled)
+            yield return Tap(Key.LeftShift);
+        yield return WaitFor(() => CombatValue<float>(combat, "WeaponCooldown") == 0f);
+        Assert.That(runner.position.x - castX, Is.InRange(23f, 25f), "Expected a four-second cooldown at 6 m/s.");
+        Assert.That(runner.isKinematic, Is.False);
+        yield return Tap(Key.J);
+        Assert.That(CombatValue<bool>(combat, "BladeActive"), Is.True);
+    }
+
+    [UnityTest]
+    public IEnumerator SixCellsChargePulseAndClearTwoLanes()
+    {
+        Component combat = GetCombat();
+        yield return StartAt(73f);
+        yield return Reach(82f);
+        Assert.That(CombatValue<int>(combat, "Energy"), Is.EqualTo(3));
+        yield return Tap(Key.K);
+        Assert.That(CombatValue<int>(combat, "Energy"), Is.EqualTo(3));
+        Assert.That(DroneAt(87.5f).enabled, Is.True);
+        yield return Tap(Key.LeftShift);
+        yield return Reach(89f);
+
+        runner.position = new Vector3(121f, runner.position.y, 0f);
+        yield return Reach(129.5f);
+        Assert.That(CombatValue<int>(combat, "Energy"), Is.EqualTo(6));
+        Collider upper = DroneAt(133f);
+        Collider lower = DroneAt(137f);
+        var behind = UnityEngine.Object.Instantiate(upper.gameObject, new Vector3(127f, 1f, 0f), Quaternion.identity);
+        var beyond = UnityEngine.Object.Instantiate(upper.gameObject, new Vector3(145f, 1f, 0f), Quaternion.identity);
+        Physics.SyncTransforms();
+        yield return Tap(Key.K);
+        Assert.That(CombatValue<int>(combat, "Energy"), Is.Zero);
+        Assert.That(upper.enabled || lower.enabled, Is.False);
+        Assert.That(behind.GetComponent<Collider>().enabled && beyond.GetComponent<Collider>().enabled, Is.True);
+        yield return Reach(138f);
+        Assert.That(runner.linearVelocity.x, Is.EqualTo(6f).Within(0.1f));
+    }
+
+    private Component GetCombat()
+    {
+        Component combat = runner.GetComponent("RunnerCombat");
+        Assert.That(combat, Is.Not.Null, "Wire the weapon and burst to the endless runner.");
+        return combat;
+    }
+
+    private static T CombatValue<T>(Component combat, string name) =>
+        (T)combat.GetType().GetProperty(name).GetValue(combat);
+
+    private IEnumerator StartAt(float x)
+    {
+        yield return Tap(Key.Enter);
+        yield return Reach(5f);
+        runner.position = new Vector3(x, runner.position.y, 0f);
+    }
+
+    private Collider DroneAt(float x)
+    {
+        foreach (var collider in segments.GetComponentsInChildren<Collider>())
+            if (collider.GetComponent("DroneTarget") != null && Mathf.Abs(collider.transform.position.x - x) < 0.01f)
+                return collider;
+
+        Assert.Fail($"Drone at {x} m was not found.");
+        return null;
     }
 
     private IEnumerator ShiftAt(float x)

@@ -8,16 +8,38 @@ namespace RiftRail
         [SerializeField] private RunnerController runner;
         [SerializeField] private EndlessTrack endlessTrack;
         [SerializeField] private Text distanceLabel;
+        [SerializeField] private RunnerCombat combat;
+        [SerializeField] private Text combatLabel;
         [SerializeField] private GameObject resultPanel;
         [SerializeField] private Text titleLabel;
         [SerializeField] private Text detailLabel;
         [SerializeField] private Text actionLabel;
 
         private int shownDistance = -1;
+        private int shownEnergy = -1;
+        private int shownCooldown = -1;
         private RunnerController.RunPhase? shownPhase;
+
+        private void UpdateCombat()
+        {
+            if (combat == null)
+                return;
+
+            int energy = combat.Energy;
+            int cooldown = Mathf.CeilToInt(combat.WeaponCooldown * 10f);
+            if (energy == shownEnergy && cooldown == shownCooldown)
+                return;
+
+            shownEnergy = energy;
+            shownCooldown = cooldown;
+            string blade = cooldown == 0 ? "READY" : $"{cooldown / 10f:0.0}s";
+            string pulse = energy == RunnerCombat.EnergyCapacity ? "READY" : $"{energy}/{RunnerCombat.EnergyCapacity}";
+            combatLabel.text = $"J  BLADE {blade}    /    K  PULSE {pulse}";
+        }
 
         private void LateUpdate()
         {
+            UpdateCombat();
             int distance = runner.Distance;
             if (distance != shownDistance)
             {
