@@ -4,10 +4,10 @@ using UnityEngine;
 namespace RiftRail
 {
     /// <summary>
-    /// A runnable rope above the ground route. The player jumps, presses the
-    /// rope key near the cable, then runs on it; S drops back to the ground.
-    /// It is deliberately separate from the ground collider so the two routes
-    /// can coexist without turning the rope into a second rail.
+    /// A runnable rope above the ground route. As in NMD3, the player jumps,
+    /// presses down to fast-fall, then presses up near the cable to land on it.
+    /// S drops back to the ground and up/Space jumps off. It is deliberately
+    /// separate from the ground collider so the two routes can coexist.
     /// </summary>
     public sealed class RopeSpan : MonoBehaviour
     {
@@ -15,7 +15,7 @@ namespace RiftRail
 
         [SerializeField] private float startLocalX;
         [SerializeField] private float endLocalX;
-        [SerializeField] private float surfaceY = 1.9f;
+        [SerializeField] private float surfaceY = 1.55f;
 
         public float StartX => transform.position.x + startLocalX;
         public float EndX => transform.position.x + endLocalX;

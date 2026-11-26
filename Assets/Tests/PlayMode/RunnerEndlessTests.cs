@@ -118,14 +118,21 @@ public class RunnerEndlessTests
     }
 
     [UnityTest]
-    public IEnumerator RopeOverSpikesCanBeGrabbedAndDropped()
+    public IEnumerator RopeNeedsDownThenUpAndCarriesRunnerOverSpikes()
     {
         Component controller = runner.GetComponent("RunnerController");
         yield return StartAt(72f);
         yield return Reach(76f);
         yield return Tap(Key.Space);
         yield return WaitFor(() => runner.position.y > 2.1f);
+
+        // As in NMD3, jumping + up must not grab the rope on its own.
         yield return Tap(Key.W);
+        Assert.That(CombatValue<bool>(controller, "IsOnRope"), Is.False,
+            "W alone should not attach the runner to the rope.");
+
+        // Down fast-falls; the up press in the same input update catches it.
+        yield return TapDownThenUp();
         yield return WaitFor(() => CombatValue<bool>(controller, "IsOnRope") || runner.isKinematic);
         Assert.That(runner.isKinematic, Is.False, "The rope grab should not stop the run.");
         Assert.That(CombatValue<bool>(controller, "IsOnRope"), Is.True);
@@ -505,6 +512,21 @@ public class RunnerEndlessTests
     {
         yield return WaitFor(() => runner.position.x >= x || runner.isKinematic);
         Assert.That(runner.isKinematic, Is.False, $"Stopped at {runner.position} before {x} m.");
+    }
+
+    private IEnumerator TapDownThenUp()
+    {
+        // Queue S first, then W, without a physics step in between. That arms
+        // the fast-fall and requests the catch before the next FixedUpdate can
+        // drop the runner through the rope.
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.S));
+        InputSystem.Update();
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.S, Key.W));
+        InputSystem.Update();
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        InputSystem.Update();
+        yield return new WaitForFixedUpdate();
+        yield return null;
     }
 
     private IEnumerator Tap(Key key)

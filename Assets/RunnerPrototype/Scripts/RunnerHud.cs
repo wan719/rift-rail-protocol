@@ -129,11 +129,11 @@ namespace RiftRail
             {
                 int distance = runner.Distance;
                 if (runner.IsOnRope)
-                    tutorial = "绳索   /   <color=#FFB454>S 下绳，空格 跳下</color>";
+                    tutorial = "绳索   /   <color=#FFB454>S 下绳，W/空格 跳下</color>";
                 else if (distance >= 24 && distance < 38)
                     tutorial = "断轨   /   <color=#FFB454>按 空格 跳过</color>";
                 else if (distance >= 72 && distance < 84)
-                    tutorial = "地刺   /   <color=#FFB454>空格 跳过，空中 W 抓绳</color>";
+                    tutorial = "地刺   /   <color=#FFB454>空格 跳过，空中 S 下坠 → W 落绳</color>";
                 else if (distance >= 84 && distance < 98)
                     tutorial = "地刺   /   <color=#FFB454>按 空格 跳过</color>";
                 else if (distance >= 108 && distance < 122)

@@ -46,7 +46,9 @@ namespace RiftRail
         private float runCycle;
         private float landingSquash;
         private RopeSpan rope;
-        private float ropeGrabDeadline;
+        private float ropeCatchArmedUntil;
+        private float ropeCatchRequestedUntil;
+        private bool fastFallRequested;
         private bool dropFromRopeRequested;
         private bool jumpFromRopeRequested;
         private float ropeCooldownUntil;
@@ -139,16 +141,34 @@ namespace RiftRail
                 return;
             }
 
-            slideRequested = true;
-            slideRequestDeadline = Time.time + 0.16f;
+            if (TryGetSupport(out RaycastHit _))
+            {
+                slideRequested = true;
+                slideRequestDeadline = Time.time + 0.16f;
+                return;
+            }
+
+            // NMD3 landing: press down in the air to fast-fall, then press up
+            // near the rope to catch it. Down alone never attaches the runner.
+            ropeCatchArmedUntil = Time.time + 0.60f;
+            fastFallRequested = true;
         }
 
         private void QueueRope(InputAction.CallbackContext _)
         {
-            if (Phase != RunPhase.Running || IsFlying || rope != null)
+            if (Phase != RunPhase.Running || IsFlying)
                 return;
 
-            ropeGrabDeadline = Time.time + 0.20f;
+            if (rope != null)
+            {
+                jumpFromRopeRequested = true;
+                return;
+            }
+
+            if (Time.time > ropeCatchArmedUntil || Time.time < ropeCooldownUntil)
+                return;
+
+            ropeCatchRequestedUntil = Time.time + 0.18f;
         }
 
         private void RestartRun(InputAction.CallbackContext _) => ResetRun();
@@ -162,7 +182,9 @@ namespace RiftRail
             slideEndsAt = 0f;
             slideRequestDeadline = 0f;
             rope = null;
-            ropeGrabDeadline = float.NegativeInfinity;
+            ropeCatchArmedUntil = float.NegativeInfinity;
+            ropeCatchRequestedUntil = float.NegativeInfinity;
+            fastFallRequested = false;
             ropeCooldownUntil = 0f;
             dropFromRopeRequested = false;
             jumpFromRopeRequested = false;
@@ -218,8 +240,16 @@ namespace RiftRail
                 }
             }
 
-            bool wantsGrab = Time.time <= ropeGrabDeadline && Time.time >= ropeCooldownUntil;
-            if (wantsGrab && TryGrabRope())
+            if (fastFallRequested)
+            {
+                fastFallRequested = false;
+                Vector3 fall = body.linearVelocity;
+                fall.y = Mathf.Min(fall.y, -9f);
+                fall.z = 0f;
+                body.linearVelocity = fall;
+            }
+
+            if (Time.time <= ropeCatchRequestedUntil && TryGrabRope())
                 return;
 
             bool wantsSlide = slideRequested && Time.time <= slideRequestDeadline;
@@ -261,6 +291,9 @@ namespace RiftRail
             sliding = false;
             slideRequested = false;
             rope = null;
+            ropeCatchArmedUntil = float.NegativeInfinity;
+            ropeCatchRequestedUntil = float.NegativeInfinity;
+            fastFallRequested = false;
             RestoreStandingShape();
             Vector3 position = body.position;
             flightLandingX = position.x + runSpeed * duration;
@@ -295,13 +328,16 @@ namespace RiftRail
 
         private bool TryGrabRope()
         {
+            if (Time.time > ropeCatchArmedUntil)
+                return false;
+
             float footY = body.position.y - capsule.height * 0.5f;
             foreach (RopeSpan candidate in RopeSpan.Active)
             {
                 if (candidate == null || !candidate.ContainsX(body.position.x))
                     continue;
 
-                if (footY < candidate.SurfaceY - 0.75f || footY > candidate.SurfaceY + 0.85f)
+                if (footY < candidate.SurfaceY - 0.55f || footY > candidate.SurfaceY + 0.55f)
                     continue;
 
                 rope = candidate;
@@ -312,7 +348,9 @@ namespace RiftRail
                 body.angularVelocity = Vector3.zero;
                 body.position = new Vector3(body.position.x, RopeStandY(candidate), 0f);
                 jumpDeadline = float.NegativeInfinity;
-                ropeGrabDeadline = float.NegativeInfinity;
+                ropeCatchArmedUntil = float.NegativeInfinity;
+                ropeCatchRequestedUntil = float.NegativeInfinity;
+                fastFallRequested = false;
                 dropFromRopeRequested = false;
                 jumpFromRopeRequested = false;
                 return true;
@@ -358,7 +396,9 @@ namespace RiftRail
             rope = null;
             body.linearVelocity = new Vector3(runSpeed, verticalSpeed, 0f);
             ropeCooldownUntil = Time.time + 0.25f;
-            ropeGrabDeadline = float.NegativeInfinity;
+            ropeCatchArmedUntil = float.NegativeInfinity;
+            ropeCatchRequestedUntil = float.NegativeInfinity;
+            fastFallRequested = false;
             dropFromRopeRequested = false;
             jumpFromRopeRequested = false;
         }
@@ -383,6 +423,9 @@ namespace RiftRail
             sliding = true;
             slideRequested = false;
             slideEndsAt = Time.time + slideDuration;
+            ropeCatchArmedUntil = float.NegativeInfinity;
+            ropeCatchRequestedUntil = float.NegativeInfinity;
+            fastFallRequested = false;
 
             float targetHeight = Mathf.Clamp(slideHeight, capsule.radius * 2f + 0.01f, standingHeight);
             float shift = (standingHeight - targetHeight) * 0.5f;
@@ -516,6 +559,9 @@ namespace RiftRail
             sliding = false;
             slideRequested = false;
             rope = null;
+            ropeCatchArmedUntil = float.NegativeInfinity;
+            ropeCatchRequestedUntil = float.NegativeInfinity;
+            fastFallRequested = false;
             RestoreStandingShape();
             StopBody();
             if (phase == RunPhase.Failed)

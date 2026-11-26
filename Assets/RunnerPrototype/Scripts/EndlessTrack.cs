@@ -83,9 +83,9 @@ namespace RiftRail
 
         private void CreateRopes()
         {
-            // A deliberate upper route above the first spike patch. The player
-            // still has to jump and press W to grab it; it is not a free rail.
-            RopeSpan.Create(transform, 74f, 94f, 1.9f);
+            // A deliberate upper route above the first spike patch. As in NMD3,
+            // jump, press down to fast-fall, then up near the rope to land on it.
+            RopeSpan.Create(transform, 74f, 94f, 1.55f);
         }
 
         private GameObject CreateSegment(GameObject prefab, int kind)
