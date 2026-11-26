@@ -13,6 +13,7 @@ namespace RiftRail
         private static Material orangeMaterial;
         private static Material spikeMaterial;
         private static Material cellMaterial;
+        private static Material coinMaterial;
 
         public static void AddGroundDeck(GameObject segment)
         {
@@ -89,6 +90,27 @@ namespace RiftRail
             }
         }
 
+        public static void AddCoinArc(GameObject segment)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                float t = i / 7f;
+                var pickup = new GameObject($"Coin {i + 1}");
+                pickup.transform.SetParent(segment.transform, false);
+                pickup.transform.localPosition = new Vector3(
+                    4f + i * 2f, 1.15f + Mathf.Sin(t * Mathf.PI) * 2.65f, 0.35f);
+                var collider = pickup.AddComponent<SphereCollider>();
+                collider.isTrigger = true;
+                collider.radius = 0.65f;
+                var coin = pickup.AddComponent<Coin>();
+                coin.Configure(10);
+                GameObject visual = CreateVisual(pickup.transform, PrimitiveType.Cylinder, Vector3.zero,
+                    new Vector3(0.34f, 0.06f, 0.34f), CoinMaterial, Quaternion.Euler(90f, 0f, 0f));
+                visual.name = "Coin visual";
+                coin.SetVisual(visual.transform);
+            }
+        }
+
         private static GameObject CreateTrap(GameObject segment, Vector3 localPosition, Vector3 size,
             GroundTrap.TrapKind kind, string failure)
         {
@@ -138,6 +160,9 @@ namespace RiftRail
 
         private static Material CellMaterial => cellMaterial ??= MakeMaterial(
             "Energy cell", new Color(0.45f, 1f, 0.62f), new Color(0.45f, 1f, 0.62f));
+
+        private static Material CoinMaterial => coinMaterial ??= MakeMaterial(
+            "Coin", new Color(1f, 0.82f, 0.28f), new Color(1f, 0.72f, 0.24f));
 
         private static Material MakeMaterial(string name, Color color, Color emission)
         {

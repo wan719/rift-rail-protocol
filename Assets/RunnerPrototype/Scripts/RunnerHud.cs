@@ -233,15 +233,17 @@ namespace RiftRail
             int bossScore = encounter == null
                 ? 0
                 : encounter.DamageScore + encounter.KillScore + encounter.TimeScore + encounter.FlightScore;
-            bool show = bossScore > 0
+            int pickupScore = encounter == null ? 0 : encounter.PickupScore;
+            bool show = (bossScore > 0 || pickupScore > 0)
                 && (phase == RunnerController.RunPhase.Failed || phase == RunnerController.RunPhase.Complete);
             breakdownLabel.gameObject.SetActive(show);
             if (!show)
                 return;
 
+            string coins = pickupScore > 0 ? $"   金币 {pickupScore}" : string.Empty;
             breakdownLabel.text = phase == RunnerController.RunPhase.Complete
-                ? $"守卫 {bossScore}   /   距离 {distance}"
-                : $"守卫  伤害 {encounter.DamageScore}   击杀 {encounter.KillScore}   时间 {encounter.TimeScore}   飞行 {encounter.FlightScore}";
+                ? $"守卫 {bossScore}   /   距离 {distance}{coins}"
+                : $"守卫  伤害 {encounter.DamageScore}   击杀 {encounter.KillScore}   时间 {encounter.TimeScore}   飞行 {encounter.FlightScore}{coins}";
         }
     }
 }

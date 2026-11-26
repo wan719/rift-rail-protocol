@@ -145,6 +145,33 @@ public class RunnerEndlessTests
     }
 
     [UnityTest]
+    public IEnumerator CoinArcRewardsDoubleJumpAndAddsScore()
+    {
+        Component boss = GetBoss();
+        yield return StartAt(112f);
+        yield return Reach(118f);
+
+        yield return Reach(123f);
+        yield return Tap(Key.Space);
+        yield return Reach(140f);
+        int singleScore = CombatValue<int>(boss, "PickupScore");
+
+        yield return Tap(Key.R);
+        yield return StartAt(112f);
+        yield return Reach(123f);
+        yield return Tap(Key.Space);
+        yield return WaitFor(() => runner.position.y > 2.1f);
+        yield return Tap(Key.Space);
+        yield return Reach(140f);
+        int doubleScore = CombatValue<int>(boss, "PickupScore");
+
+        Assert.That(doubleScore, Is.GreaterThan(singleScore),
+            $"The double jump should collect more coins: single={singleScore} double={doubleScore}");
+        Assert.That(doubleScore, Is.GreaterThanOrEqualTo(50),
+            $"The double jump should collect at least five coins: double={doubleScore}");
+    }
+
+    [UnityTest]
     public IEnumerator RopeNeedsDownThenUpAndCarriesRunnerOverSpikes()
     {
         Component controller = runner.GetComponent("RunnerController");

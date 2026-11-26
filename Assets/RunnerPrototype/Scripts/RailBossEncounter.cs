@@ -64,7 +64,16 @@ namespace RiftRail
         public int KillScore { get; private set; }
         public int TimeScore { get; private set; }
         public int FlightScore { get; private set; }
-        public int Score => runner.Distance + DamageScore + KillScore + TimeScore + FlightScore;
+        public int PickupScore { get; private set; }
+        public int Score => runner.Distance + DamageScore + KillScore + TimeScore + FlightScore + PickupScore;
+
+        public void AddPickupScore(int value)
+        {
+            if (value <= 0)
+                return;
+
+            PickupScore += value;
+        }
 
         private void OnEnable() => runner.PhaseChanged += OnRunnerPhase;
         private void OnDisable() => runner.PhaseChanged -= OnRunnerPhase;
@@ -83,7 +92,7 @@ namespace RiftRail
                 introElapsed = IntroDuration;
                 Round = 0;
                 BossHealth = 0;
-                DamageScore = KillScore = TimeScore = FlightScore = 0;
+                DamageScore = KillScore = TimeScore = FlightScore = PickupScore = 0;
                 announcedRound = -1;
                 sweepAnnounced = false;
             }

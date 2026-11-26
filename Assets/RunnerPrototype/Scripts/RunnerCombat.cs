@@ -181,15 +181,31 @@ namespace RiftRail
 
         private void OnTriggerEnter(Collider other)
         {
-            if (!IsRunning || !other.TryGetComponent(out EnergyCell cell))
+            if (!IsRunning)
                 return;
 
-            Vector3 pickupPosition = cell.transform.position;
-            if (!cell.TryCollect())
-                return;
+            // Energy cells keep their priority: they refill the pulse meter.
+            if (other.TryGetComponent(out EnergyCell cell))
+            {
+                Vector3 pickupPosition = cell.transform.position;
+                if (!cell.TryCollect())
+                    return;
 
-            Energy = Mathf.Min(Energy + 1, EnergyCapacity);
-            RunnerFeedback.Pickup(pickupPosition);
+                Energy = Mathf.Min(Energy + 1, EnergyCapacity);
+                RunnerFeedback.Pickup(pickupPosition);
+                return;
+            }
+
+            // Coins only add score; they never touch energy or the weapon cooldown.
+            if (other.TryGetComponent(out Coin coin))
+            {
+                Vector3 coinPosition = coin.transform.position;
+                if (!coin.TryCollect())
+                    return;
+
+                encounter?.AddPickupScore(coin.Value);
+                RunnerFeedback.Pickup(coinPosition);
+            }
         }
 
         private void OnRunnerPhaseChanged(RunnerController.RunPhase phase)
