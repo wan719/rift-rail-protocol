@@ -128,8 +128,12 @@ namespace RiftRail
             if (!incoming && !fighting && !flying && runner != null && runner.Phase == RunnerController.RunPhase.Running)
             {
                 int distance = runner.Distance;
-                if (distance >= 24 && distance < 38)
+                if (runner.IsOnRope)
+                    tutorial = "绳索   /   <color=#FFB454>S 下绳，空格 跳下</color>";
+                else if (distance >= 24 && distance < 38)
                     tutorial = "断轨   /   <color=#FFB454>按 空格 跳过</color>";
+                else if (distance >= 72 && distance < 84)
+                    tutorial = "地刺   /   <color=#FFB454>空格 跳过，空中 W 抓绳</color>";
                 else if (distance >= 84 && distance < 98)
                     tutorial = "地刺   /   <color=#FFB454>按 空格 跳过</color>";
                 else if (distance >= 108 && distance < 122)

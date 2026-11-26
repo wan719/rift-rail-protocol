@@ -31,6 +31,7 @@ namespace RiftRail
         private InputAction jumpAction;
         private InputAction restartAction;
         private InputAction slideAction;
+        private InputAction ropeAction;
         private Vector3 startPosition;
         private float jumpDeadline;
         private bool sliding;
@@ -44,6 +45,11 @@ namespace RiftRail
         private Vector3 visualBaseScale;
         private float runCycle;
         private float landingSquash;
+        private RopeSpan rope;
+        private float ropeGrabDeadline;
+        private bool dropFromRopeRequested;
+        private bool jumpFromRopeRequested;
+        private float ropeCooldownUntil;
 
         public event Action<RunPhase> PhaseChanged;
 
@@ -51,6 +57,7 @@ namespace RiftRail
         public string Failure { get; private set; }
         public bool IsFlying { get; private set; }
         public bool IsSliding => sliding;
+        public bool IsOnRope => rope != null;
         public float RunSpeed => runSpeed;
         public float TrackY => body.position.y;
         public float TrackX => body.position.x;
@@ -71,6 +78,7 @@ namespace RiftRail
             jumpAction = actions.FindAction("Jump", throwIfNotFound: true);
             restartAction = actions.FindAction("Restart", throwIfNotFound: true);
             slideAction = actions.FindAction("Slide", throwIfNotFound: true);
+            ropeAction = actions.FindAction("Rope", throwIfNotFound: true);
             ResetRun();
         }
 
@@ -80,6 +88,7 @@ namespace RiftRail
             jumpAction.performed += QueueJump;
             restartAction.performed += RestartRun;
             slideAction.performed += QueueSlide;
+            ropeAction.performed += QueueRope;
             actions.Enable();
         }
 
@@ -90,6 +99,7 @@ namespace RiftRail
             jumpAction.performed -= QueueJump;
             restartAction.performed -= RestartRun;
             slideAction.performed -= QueueSlide;
+            ropeAction.performed -= QueueRope;
         }
 
         private void StartRun(InputAction.CallbackContext _)
@@ -106,17 +116,39 @@ namespace RiftRail
 
         private void QueueJump(InputAction.CallbackContext _)
         {
-            if (Phase == RunPhase.Running && !IsFlying)
-                jumpDeadline = Time.time + 0.10f;
+            if (Phase != RunPhase.Running || IsFlying)
+                return;
+
+            if (rope != null)
+            {
+                jumpFromRopeRequested = true;
+                return;
+            }
+
+            jumpDeadline = Time.time + 0.10f;
         }
 
         private void QueueSlide(InputAction.CallbackContext _)
         {
-            if (Phase == RunPhase.Running && !IsFlying)
+            if (Phase != RunPhase.Running || IsFlying)
+                return;
+
+            if (rope != null)
             {
-                slideRequested = true;
-                slideRequestDeadline = Time.time + 0.16f;
+                dropFromRopeRequested = true;
+                return;
             }
+
+            slideRequested = true;
+            slideRequestDeadline = Time.time + 0.16f;
+        }
+
+        private void QueueRope(InputAction.CallbackContext _)
+        {
+            if (Phase != RunPhase.Running || IsFlying || rope != null)
+                return;
+
+            ropeGrabDeadline = Time.time + 0.20f;
         }
 
         private void RestartRun(InputAction.CallbackContext _) => ResetRun();
@@ -129,6 +161,11 @@ namespace RiftRail
             slideRequested = false;
             slideEndsAt = 0f;
             slideRequestDeadline = 0f;
+            rope = null;
+            ropeGrabDeadline = float.NegativeInfinity;
+            ropeCooldownUntil = 0f;
+            dropFromRopeRequested = false;
+            jumpFromRopeRequested = false;
             RestoreStandingShape();
             body.position = startPosition;
             visuals.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
@@ -149,6 +186,12 @@ namespace RiftRail
             if (IsFlying)
             {
                 AdvanceFlight();
+                return;
+            }
+
+            if (rope != null)
+            {
+                AdvanceRope();
                 return;
             }
 
@@ -174,6 +217,10 @@ namespace RiftRail
                     return;
                 }
             }
+
+            bool wantsGrab = Time.time <= ropeGrabDeadline && Time.time >= ropeCooldownUntil;
+            if (wantsGrab && TryGrabRope())
+                return;
 
             bool wantsSlide = slideRequested && Time.time <= slideRequestDeadline;
             slideRequested = false;
@@ -213,6 +260,7 @@ namespace RiftRail
             StopBody();
             sliding = false;
             slideRequested = false;
+            rope = null;
             RestoreStandingShape();
             Vector3 position = body.position;
             flightLandingX = position.x + runSpeed * duration;
@@ -243,6 +291,76 @@ namespace RiftRail
             float vertical = jumpAction.IsPressed() ? 3f : -3f;
             float y = Mathf.Clamp(position.y + vertical * step, 1.6f, 4f);
             body.MovePosition(new Vector3(position.x + runSpeed * step, y, 0f));
+        }
+
+        private bool TryGrabRope()
+        {
+            float footY = body.position.y - capsule.height * 0.5f;
+            foreach (RopeSpan candidate in RopeSpan.Active)
+            {
+                if (candidate == null || !candidate.ContainsX(body.position.x))
+                    continue;
+
+                if (footY < candidate.SurfaceY - 0.75f || footY > candidate.SurfaceY + 0.85f)
+                    continue;
+
+                rope = candidate;
+                sliding = false;
+                slideRequested = false;
+                RestoreStandingShape();
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.position = new Vector3(body.position.x, RopeStandY(candidate), 0f);
+                jumpDeadline = float.NegativeInfinity;
+                ropeGrabDeadline = float.NegativeInfinity;
+                dropFromRopeRequested = false;
+                jumpFromRopeRequested = false;
+                return true;
+            }
+
+            return false;
+        }
+
+        private void AdvanceRope()
+        {
+            if (rope == null)
+                return;
+
+            if (jumpFromRopeRequested)
+            {
+                jumpFromRopeRequested = false;
+                LeaveRope(jumpSpeed);
+                RunnerFeedback.Jump();
+                return;
+            }
+
+            if (dropFromRopeRequested)
+            {
+                dropFromRopeRequested = false;
+                LeaveRope(-1.5f);
+                return;
+            }
+
+            float x = body.position.x + runSpeed * Time.fixedDeltaTime;
+            if (!rope.ContainsX(x))
+            {
+                LeaveRope(0f);
+                return;
+            }
+
+            body.MovePosition(new Vector3(x, RopeStandY(rope), 0f));
+        }
+
+        private float RopeStandY(RopeSpan span) => span.SurfaceY + capsule.height * 0.5f;
+
+        private void LeaveRope(float verticalSpeed)
+        {
+            rope = null;
+            body.linearVelocity = new Vector3(runSpeed, verticalSpeed, 0f);
+            ropeCooldownUntil = Time.time + 0.25f;
+            ropeGrabDeadline = float.NegativeInfinity;
+            dropFromRopeRequested = false;
+            jumpFromRopeRequested = false;
         }
 
         private bool TryGetSupport(out RaycastHit hit)
@@ -336,7 +454,7 @@ namespace RiftRail
 
         private void OnTriggerEnter(Collider other)
         {
-            if (Phase != RunPhase.Running || IsFlying)
+            if (Phase != RunPhase.Running || IsFlying || rope != null)
                 return;
 
             if (other == goal)
@@ -397,6 +515,7 @@ namespace RiftRail
             Failure = reason;
             sliding = false;
             slideRequested = false;
+            rope = null;
             RestoreStandingShape();
             StopBody();
             if (phase == RunPhase.Failed)

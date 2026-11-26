@@ -118,6 +118,29 @@ public class RunnerEndlessTests
     }
 
     [UnityTest]
+    public IEnumerator RopeOverSpikesCanBeGrabbedAndDropped()
+    {
+        Component controller = runner.GetComponent("RunnerController");
+        yield return StartAt(72f);
+        yield return Reach(76f);
+        yield return Tap(Key.Space);
+        yield return WaitFor(() => runner.position.y > 2.1f);
+        yield return Tap(Key.W);
+        yield return WaitFor(() => CombatValue<bool>(controller, "IsOnRope") || runner.isKinematic);
+        Assert.That(runner.isKinematic, Is.False, "The rope grab should not stop the run.");
+        Assert.That(CombatValue<bool>(controller, "IsOnRope"), Is.True);
+        Assert.That(runner.position.y, Is.GreaterThan(2.2f));
+
+        yield return Reach(84.5f);
+        Assert.That(runner.isKinematic, Is.False, "The rope should carry the runner over the spikes.");
+        yield return Reach(88f);
+        yield return Tap(Key.S);
+        yield return WaitFor(() => !CombatValue<bool>(controller, "IsOnRope"));
+        yield return Reach(94f);
+        Assert.That(runner.isKinematic, Is.False, "Dropping from the rope should land on the ground.");
+    }
+
+    [UnityTest]
     public IEnumerator LowBladeMustBeSlidUnder()
     {
         Component controller = runner.GetComponent("RunnerController");

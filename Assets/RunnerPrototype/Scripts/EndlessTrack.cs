@@ -78,6 +78,14 @@ namespace RiftRail
             }
 
             ResetTrack();
+            CreateRopes();
+        }
+
+        private void CreateRopes()
+        {
+            // A deliberate upper route above the first spike patch. The player
+            // still has to jump and press W to grab it; it is not a free rail.
+            RopeSpan.Create(transform, 74f, 94f, 1.9f);
         }
 
         private GameObject CreateSegment(GameObject prefab, int kind)
