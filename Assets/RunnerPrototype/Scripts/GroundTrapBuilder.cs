@@ -48,52 +48,36 @@ namespace RiftRail
                 new Vector3(1.4f, 0.04f, 0.03f), OrangeMaterial, Quaternion.identity);
         }
 
-        public static void AddLowBlade(GameObject segment)
+        public static void AddHangingSpikes(GameObject segment)
         {
-            GameObject root = CreateTrap(segment, new Vector3(12f, 1.68f, 0f),
-                new Vector3(2.65f, 0.58f, 1.75f), GroundTrap.TrapKind.LowBlade, "撞上横刃");
+            GameObject root = CreateTrap(segment, new Vector3(12f, 1.95f, 0f),
+                new Vector3(2.65f, 0.65f, 1.75f), GroundTrap.TrapKind.LowBlade, "撞上悬刺");
 
             CreateVisual(root.transform, PrimitiveType.Cube, Vector3.zero,
-                new Vector3(2.65f, 0.26f, 1.52f), OrangeMaterial, Quaternion.identity);
+                new Vector3(2.65f, 0.18f, 1.52f), OrangeMaterial, Quaternion.identity);
+            for (int i = 0; i < 5; i++)
+            {
+                GameObject spike = CreateVisual(root.transform, PrimitiveType.Cube,
+                    new Vector3(-1.05f + i * 0.525f, -0.26f, 0f),
+                    new Vector3(0.34f, 0.34f, 0.34f), SpikeMaterial, Quaternion.Euler(0f, 0f, 45f));
+                spike.name = "Hanging spike";
+            }
+
             for (int side = -1; side <= 1; side += 2)
             {
                 CreateVisual(root.transform, PrimitiveType.Cube,
-                    new Vector3(side * 1.18f, -0.72f, 0f),
-                    new Vector3(0.12f, 1.6f, 0.12f), DarkMaterial, Quaternion.identity);
+                    new Vector3(side * 1.18f, 0.95f, 0f),
+                    new Vector3(0.06f, 1.7f, 0.06f), DarkMaterial, Quaternion.identity);
             }
         }
 
-        public static void AddSaw(GameObject segment)
+        public static void AddEnergyCells(GameObject segment)
         {
-            GameObject root = CreateTrap(segment, new Vector3(12f, 0.68f, 0f),
-                new Vector3(1.2f, 1.0f, 1.75f), GroundTrap.TrapKind.Saw, "撞上锯齿");
-
-            GameObject disc = CreateVisual(root.transform, PrimitiveType.Cylinder, Vector3.zero,
-                new Vector3(1.55f, 0.16f, 1.55f), SpikeMaterial, Quaternion.Euler(90f, 0f, 0f));
-            disc.name = "Saw disc";
-            CreateVisual(root.transform, PrimitiveType.Cube, Vector3.zero,
-                new Vector3(0.26f, 0.26f, 0.26f), DarkMaterial, Quaternion.identity);
-        }
-
-        public static void PrepareDroneSegment(GameObject segment)
-        {
-            int droneIndex = 0;
-            foreach (DroneTarget drone in segment.GetComponentsInChildren<DroneTarget>(true))
-            {
-                Vector3 local = drone.transform.localPosition;
-                local.y = 2.4f + droneIndex * 0.35f;
-                drone.transform.localPosition = local;
-                droneIndex++;
-            }
-
-            foreach (EnergyCell cell in segment.GetComponentsInChildren<EnergyCell>(true))
-                cell.gameObject.SetActive(false);
-
             for (int i = 0; i < 6; i++)
             {
                 var pickup = new GameObject($"Energy Cell {i + 1}");
                 pickup.transform.SetParent(segment.transform, false);
-                pickup.transform.localPosition = new Vector3(4f + i * 2f, 1f, 0f);
+                pickup.transform.localPosition = new Vector3(4f + i * 2f, 1.15f, 0f);
                 var collider = pickup.AddComponent<BoxCollider>();
                 collider.isTrigger = true;
                 collider.size = new Vector3(0.62f, 0.62f, 0.8f);

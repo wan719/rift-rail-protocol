@@ -63,7 +63,7 @@ public class RunnerEndlessTests
     }
 
     [UnityTest]
-    public IEnumerator GroundOpeningTeachesGapSpikesAndBlade()
+    public IEnumerator GroundOpeningFollowsRavensNestLayout()
     {
         AssertReady();
         Component track = segments.parent.GetComponent("EndlessTrack");
@@ -72,7 +72,7 @@ public class RunnerEndlessTests
         yield return Tap(Key.R);
         yield return Tap(Key.Enter);
 
-        string[] expected = { "Straight", "Gap", "Straight", "Spikes", "LowBlade", "Drone", "Straight" };
+        string[] expected = { "Straight", "Gap", "Spikes", "Rope", "HangingSpikes", "CoinLine", "Straight" };
         for (int index = 0; index < expected.Length; index++)
         {
             float start = index * 24f;
@@ -106,13 +106,13 @@ public class RunnerEndlessTests
     [UnityTest]
     public IEnumerator SpikesMustBeJumped()
     {
-        yield return StartAt(78f);
-        yield return JumpOver(84f);
-        yield return Reach(89f);
+        yield return StartAt(48f);
+        yield return JumpOver(60f);
+        yield return Reach(65f);
         Assert.That(runner.isKinematic, Is.False);
 
         yield return Tap(Key.R);
-        yield return StartAt(78f);
+        yield return StartAt(48f);
         yield return WaitFor(() => runner.isKinematic);
         Assert.That(FailureOfRunner(), Is.EqualTo("撞上地刺"));
     }
@@ -148,7 +148,7 @@ public class RunnerEndlessTests
     }
 
     [UnityTest]
-    public IEnumerator LowBladeMustBeSlidUnder()
+    public IEnumerator HangingSpikesMustBeSlidUnder()
     {
         Component controller = runner.GetComponent("RunnerController");
         var capsule = runner.GetComponent<CapsuleCollider>();
@@ -166,7 +166,7 @@ public class RunnerEndlessTests
         yield return StartAt(96f);
         yield return Reach(106.4f);
         yield return WaitFor(() => runner.isKinematic);
-        Assert.That(FailureOfRunner(), Is.EqualTo("撞上横刃"));
+        Assert.That(FailureOfRunner(), Is.EqualTo("撞上悬刺"));
     }
 
     [UnityTest]
@@ -402,16 +402,16 @@ public class RunnerEndlessTests
             case "Spikes":
                 yield return JumpOver(start + 12f);
                 break;
-            case "LowBlade":
+            case "Rope":
+                yield return JumpOver(start + 12f);
+                break;
+            case "HangingSpikes":
                 if (runner.position.x < start + 10.2f)
                 {
                     yield return Reach(start + 9.6f);
                     yield return Tap(Key.S);
                 }
                 yield return Reach(start + 14f);
-                break;
-            case "Saw":
-                yield return JumpOver(start + 12f);
                 break;
         }
     }
@@ -505,7 +505,7 @@ public class RunnerEndlessTests
         Assert.That(opening.Count, Is.EqualTo(3));
         Assert.That(opening[0], Is.EqualTo("Straight"));
         Assert.That(opening[24], Is.EqualTo("Gap"));
-        Assert.That(opening[48], Is.EqualTo("Straight"));
+        Assert.That(opening[48], Is.EqualTo("Spikes"));
     }
 
     private IEnumerator Reach(float x)

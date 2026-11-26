@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Pool;
@@ -6,8 +5,8 @@ using UnityEngine.Pool;
 namespace RiftRail
 {
     /// <summary>
-    /// One continuous ground route. Segments are 24 m long; the opening is
-    /// hand-authored, then the same trap vocabulary is shuffled for the rest of the run.
+    /// One continuous ground route. Segments are 24 m long; the opening copies
+    /// the Raven's Nest section, and the same section repeats after the boss.
     /// </summary>
     public sealed class EndlessTrack : MonoBehaviour
     {
@@ -20,22 +19,25 @@ namespace RiftRail
         private const int Gap = 1;
         private const int Spikes = 2;
         private const int LowBlade = 3;
-        private const int Saw = 4;
-        private const int Drone = 5;
+        private const int Rope = 4;
+        private const int CoinLine = 5;
 
-        private static readonly string[] BasePrefabNames = { "Straight", "Gap", "Straight", "Straight", "Straight", "DroneSolo" };
-        private static readonly string[] KindNames = { "Straight", "Gap", "Spikes", "LowBlade", "Saw", "Drone" };
+        private static readonly string[] BasePrefabNames = { "Straight", "Gap", "Straight", "Straight", "Straight", "Straight" };
+        private static readonly string[] KindNames = { "Straight", "Gap", "Spikes", "HangingSpikes", "Rope", "CoinLine" };
 
-        // 0-168 m: safe, gap, breather, spikes, low blade, drone/cells, breather.
-        private static readonly int[] Opening = { Straight, Gap, Straight, Spikes, LowBlade, Drone, Straight };
+        // A copy of the Raven's Nest opening: gap, spikes, rope over the spike
+        // pit, overhead spikes, then a coin line. No invented saws or drones.
+        private static readonly int[] Opening = { Straight, Gap, Spikes, Rope, LowBlade, CoinLine, Straight };
+
+        // The same section repeats after the boss instead of shuffling new ideas in.
+        private static readonly int[] Loop = { Gap, Spikes, Rope, LowBlade, CoinLine, Straight };
 
         [SerializeField] private RunnerController runner;
         [SerializeField] private Transform segments;
-        [SerializeField, Min(0), Tooltip("Use 0 for a fresh route each run.")] private int seed;
+        [SerializeField, Min(0), Tooltip("Reserved for deterministic test setup; the NMD3 section is fixed.")] private int seed;
 
         private readonly Queue<(int Kind, float EndX, GameObject Instance)> active = new();
         private ObjectPool<GameObject>[] pools;
-        private System.Random random;
         private int nextIndex;
         private int resumeIndex = int.MaxValue;
 
@@ -83,8 +85,8 @@ namespace RiftRail
 
         private void CreateRopes()
         {
-            // A deliberate upper route above the first spike patch. As in NMD3,
-            // jump, press down to fast-fall, then up near the rope to land on it.
+            // The Raven's Nest rope: jump, press down to fast-fall, then press
+            // up near the cable to land on it. The spike pit stays underneath.
             RopeSpan.Create(transform, 74f, 94f, 1.55f);
         }
 
@@ -100,13 +102,13 @@ namespace RiftRail
                     GroundTrapBuilder.AddSpikes(instance);
                     break;
                 case LowBlade:
-                    GroundTrapBuilder.AddLowBlade(instance);
+                    GroundTrapBuilder.AddHangingSpikes(instance);
                     break;
-                case Saw:
-                    GroundTrapBuilder.AddSaw(instance);
+                case Rope:
+                    GroundTrapBuilder.AddSpikes(instance);
                     break;
-                case Drone:
-                    GroundTrapBuilder.PrepareDroneSegment(instance);
+                case CoinLine:
+                    GroundTrapBuilder.AddEnergyCells(instance);
                     break;
             }
 
@@ -132,7 +134,6 @@ namespace RiftRail
             while (active.Count > 0)
                 RecycleFirst();
 
-            random = seed == 0 ? new System.Random() : new System.Random(seed);
             nextIndex = 0;
             resumeIndex = int.MaxValue;
             UpdateWindow();
@@ -189,10 +190,7 @@ namespace RiftRail
             if (nextIndex >= Opening.Length && nextIndex < resumeIndex)
                 return Straight;
 
-            if (nextIndex >= 9 && (nextIndex - 9) % 3 == 1)
-                return Spikes + random.Next(3);
-
-            return Straight;
+            return Loop[(nextIndex - Opening.Length) % Loop.Length];
         }
 
         private void RecycleFirst()

@@ -132,14 +132,14 @@ namespace RiftRail
                     tutorial = "绳索   /   <color=#FFB454>S 下绳，W/空格 跳下</color>";
                 else if (distance >= 24 && distance < 38)
                     tutorial = "断轨   /   <color=#FFB454>按 空格 跳过</color>";
-                else if (distance >= 72 && distance < 84)
-                    tutorial = "地刺   /   <color=#FFB454>空格 跳过，空中 S 下坠 → W 落绳</color>";
-                else if (distance >= 84 && distance < 98)
+                else if (distance >= 48 && distance < 62)
                     tutorial = "地刺   /   <color=#FFB454>按 空格 跳过</color>";
-                else if (distance >= 108 && distance < 122)
-                    tutorial = "横刃   /   <color=#FFB454>按 S 滑铲</color>";
-                else if (distance >= 132 && distance < 146)
-                    tutorial = "巡逻机   /   <color=#FFB454>按 J 回旋刃</color>";
+                else if (distance >= 72 && distance < 84)
+                    tutorial = "刺坑   /   <color=#FFB454>空格 跳过，空中 S 下坠 → W 落绳</color>";
+                else if (distance >= 100 && distance < 116)
+                    tutorial = "悬刺   /   <color=#FFB454>按 S 滑铲</color>";
+                else if (distance >= 120 && distance < 136)
+                    tutorial = "电芯   /   <color=#FFB454>拾取 6 枚充能 K 脉冲</color>";
             }
 
             encounterPanel.SetActive(incoming || fighting || flying || tutorial != null);
@@ -200,7 +200,7 @@ namespace RiftRail
                 case RunnerController.RunPhase.Ready:
                     titleLabel.text = "裂隙轨道协议";
                     detailLabel.text = endlessTrack == null
-                        ? "跳过断轨，滑过横刃。"
+                        ? "跳过断轨，滑过悬刺。"
                         : $"无尽轨道   /   最佳 {endlessTrack.BestDistance} 米";
                     actionLabel.text = "回车   开始奔跑";
                     break;

@@ -5343,7 +5343,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: 空格跳过断轨与地刺，S 滑过横刃。
+  m_Text: 跳过断轨与地刺，S 滑过悬刺，空中 S 下坠 → W 落绳。
 --- !u!1 &2134733282
 GameObject:
   m_ObjectHideFlags: 0
