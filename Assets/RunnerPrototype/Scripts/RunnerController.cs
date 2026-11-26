@@ -12,6 +12,8 @@ namespace RiftRail
         [Header("Movement")]
         [SerializeField, Min(0.1f)] private float runSpeed = 6f;
         [SerializeField, Min(0.1f)] private float jumpSpeed = 8.5f;
+        [SerializeField, Min(0.1f)] private float airJumpSpeed = 8.5f;
+        [SerializeField, Min(1)] private int maxAirJumps = 1;
         [SerializeField, Min(0.1f)] private float railGravity = 24f;
         [SerializeField, Min(0.1f)] private float slideDuration = 0.6f;
         [SerializeField, Min(1f)] private float slideSpeedMultiplier = 1.18f;
@@ -34,6 +36,10 @@ namespace RiftRail
         private InputAction ropeAction;
         private Vector3 startPosition;
         private float jumpDeadline;
+        private int airJumpsUsed;
+        private float airJumpDeadline = float.NegativeInfinity;
+        private float airFlipRemaining;
+        private const float AirFlipDuration = 0.28f;
         private bool sliding;
         private bool slideRequested;
         private float slideEndsAt;
@@ -64,6 +70,7 @@ namespace RiftRail
         public float TrackY => body.position.y;
         public float TrackX => body.position.x;
         public int Distance => Mathf.Max(0, Mathf.FloorToInt(TrackX - startPosition.x));
+        public int AirJumpsRemaining => Mathf.Max(0, maxAirJumps - airJumpsUsed);
 
         private void Awake()
         {
@@ -127,7 +134,18 @@ namespace RiftRail
                 return;
             }
 
-            jumpDeadline = Time.time + 0.10f;
+            if (TryGetSupport(out RaycastHit _))
+            {
+                jumpDeadline = Time.time + 0.10f;
+                airJumpDeadline = float.NegativeInfinity;
+                return;
+            }
+
+            if (airJumpsUsed < maxAirJumps)
+            {
+                jumpDeadline = float.NegativeInfinity;
+                airJumpDeadline = Time.time + 0.12f;
+            }
         }
 
         private void QueueSlide(InputAction.CallbackContext _)
@@ -192,6 +210,9 @@ namespace RiftRail
             body.position = startPosition;
             visuals.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
             jumpDeadline = float.NegativeInfinity;
+            airJumpsUsed = 0;
+            airJumpDeadline = float.NegativeInfinity;
+            airFlipRemaining = 0f;
             Failure = string.Empty;
             runCycle = 0f;
             landingSquash = 0f;
@@ -252,6 +273,10 @@ namespace RiftRail
             if (Time.time <= ropeCatchRequestedUntil && TryGrabRope())
                 return;
 
+            bool grounded = TryGetSupport(out _);
+            if (grounded)
+                airJumpsUsed = 0;
+
             bool wantsSlide = slideRequested && Time.time <= slideRequestDeadline;
             slideRequested = false;
             if (wantsSlide && TryGetSupport(out _))
@@ -266,10 +291,20 @@ namespace RiftRail
 
             Vector3 velocity = body.linearVelocity;
             bool wantsJump = Time.time <= jumpDeadline;
-            if (wantsJump && TryGetSupport(out _))
+            if (wantsJump && grounded)
             {
                 jumpDeadline = float.NegativeInfinity;
                 velocity.y = jumpSpeed;
+                airJumpsUsed = 0;
+                airJumpDeadline = float.NegativeInfinity;
+                RunnerFeedback.Jump();
+            }
+            else if (Time.time <= airJumpDeadline && !grounded && airJumpsUsed < maxAirJumps)
+            {
+                airJumpDeadline = float.NegativeInfinity;
+                airJumpsUsed++;
+                velocity.y = airJumpSpeed;
+                airFlipRemaining = AirFlipDuration;
                 RunnerFeedback.Jump();
             }
 
@@ -303,6 +338,9 @@ namespace RiftRail
             landingSquash = 0f;
             visuals.localScale = visualBaseScale;
             jumpDeadline = float.NegativeInfinity;
+            airJumpsUsed = 0;
+            airJumpDeadline = float.NegativeInfinity;
+            airFlipRemaining = 0f;
             visuals.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
             body.position = new Vector3(position.x, 2.6f, 0f);
         }
@@ -348,6 +386,9 @@ namespace RiftRail
                 body.angularVelocity = Vector3.zero;
                 body.position = new Vector3(body.position.x, RopeStandY(candidate), 0f);
                 jumpDeadline = float.NegativeInfinity;
+                airJumpsUsed = 0;
+                airJumpDeadline = float.NegativeInfinity;
+                airFlipRemaining = 0f;
                 ropeCatchArmedUntil = float.NegativeInfinity;
                 ropeCatchRequestedUntil = float.NegativeInfinity;
                 fastFallRequested = false;
@@ -395,6 +436,9 @@ namespace RiftRail
         {
             rope = null;
             body.linearVelocity = new Vector3(runSpeed, verticalSpeed, 0f);
+            airJumpsUsed = 0;
+            airJumpDeadline = float.NegativeInfinity;
+            airFlipRemaining = 0f;
             ropeCooldownUntil = Time.time + 0.25f;
             ropeCatchArmedUntil = float.NegativeInfinity;
             ropeCatchRequestedUntil = float.NegativeInfinity;
@@ -459,6 +503,9 @@ namespace RiftRail
             if (dt <= 0f)
                 return;
 
+            if (airFlipRemaining > 0f)
+                airFlipRemaining = Mathf.Max(0f, airFlipRemaining - dt);
+
             if (IsFlying)
             {
                 runCycle += dt * 4f;
@@ -489,8 +536,9 @@ namespace RiftRail
             float air = Mathf.Clamp(vertical / Mathf.Max(0.01f, jumpSpeed), -1f, 1f);
             float lift = air > 0f ? air * 0.06f : 0f;
             float lean = -5f - air * 4f;
+            float spin = airFlipRemaining > 0f ? -360f * (1f - airFlipRemaining / AirFlipDuration) : 0f;
             visuals.SetLocalPositionAndRotation(new Vector3(0f, bounce + lift, 0f),
-                Quaternion.Euler(0f, 0f, lean));
+                Quaternion.Euler(0f, 0f, lean + spin));
             visuals.localScale = new Vector3(visualBaseScale.x * (1f + landingSquash * 0.05f),
                 visualBaseScale.y * (1f - landingSquash * 0.09f), visualBaseScale.z);
         }

@@ -118,6 +118,33 @@ public class RunnerEndlessTests
     }
 
     [UnityTest]
+    public IEnumerator DoubleJumpRaisesApexAboveSingleJump()
+    {
+        Component controller = runner.GetComponent("RunnerController");
+        yield return StartAt(2f);
+        yield return Reach(8f);
+        yield return Tap(Key.Space);
+
+        float sampleUntil = Time.time + 1.2f;
+        float apex = runner.position.y;
+        while (Time.time < sampleUntil)
+        {
+            apex = Mathf.Max(apex, runner.position.y);
+            yield return new WaitForFixedUpdate();
+        }
+        Assert.That(apex, Is.LessThan(2.8f), $"A single jump should not reach the coin height: {apex}");
+
+        yield return Tap(Key.R);
+        yield return StartAt(2f);
+        yield return Reach(8f);
+        yield return Tap(Key.Space);
+        yield return WaitFor(() => runner.position.y > 2.1f);
+        yield return Tap(Key.Space);
+        yield return WaitFor(() => runner.position.y > 3.2f);
+        Assert.That(CombatValue<int>(controller, "AirJumpsRemaining"), Is.EqualTo(0));
+    }
+
+    [UnityTest]
     public IEnumerator RopeNeedsDownThenUpAndCarriesRunnerOverSpikes()
     {
         Component controller = runner.GetComponent("RunnerController");
