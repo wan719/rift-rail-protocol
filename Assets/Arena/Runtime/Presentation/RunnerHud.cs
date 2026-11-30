@@ -24,6 +24,8 @@ namespace RiftRail
 
         private Text breakdownLabel;
         private TitleScreen titleScreen;
+        private GameObject[] hudElements;
+        private bool hudVisible = true;
         private static Font chineseFont;
         private long shownScore = -1L;
         private int shownDistance = -1;
@@ -50,6 +52,11 @@ namespace RiftRail
             breakdownLabel.text = string.Empty;
             breakdownLabel.raycastTarget = false;
             clone.SetActive(false);
+
+            var elements = new System.Collections.Generic.List<GameObject>();
+            foreach (Transform child in transform)
+                elements.Add(child.gameObject);
+            hudElements = elements.ToArray();
 
             var canvas = GetComponentInParent<Canvas>();
             if (canvas != null)
@@ -203,6 +210,7 @@ namespace RiftRail
                 if (atTitle)
                     titleScreen.SetBest(endlessTrack != null ? endlessTrack.BestDistance : 0);
             }
+            SetHudVisible(!atTitle);
 
             if (phase == shownPhase)
                 return;
@@ -237,6 +245,22 @@ namespace RiftRail
             }
 
             UpdateBreakdown(phase, distance);
+        }
+
+        private void SetHudVisible(bool visible)
+        {
+            if (hudElements == null || hudVisible == visible)
+                return;
+
+            hudVisible = visible;
+            foreach (GameObject element in hudElements)
+                if (element != null)
+                    element.SetActive(visible);
+
+            if (visible && resultPanel != null)
+                resultPanel.SetActive(runner != null
+                    && runner.Phase != RunnerController.RunPhase.Ready
+                    && runner.Phase != RunnerController.RunPhase.Running);
         }
 
         private void UpdateBreakdown(RunnerController.RunPhase phase, int distance)

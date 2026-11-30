@@ -10,7 +10,7 @@ namespace RiftRail
     /// </summary>
     public sealed class TitleScreen : MonoBehaviour
     {
-        private static readonly Color Backdrop = new Color(0.035f, 0.043f, 0.055f, 0.82f);
+        private static readonly Color Backdrop = new Color(0.035f, 0.043f, 0.055f, 0.72f);
         private static readonly Color Ink = new Color(0.96f, 0.94f, 0.89f, 1f);
         private static readonly Color Accent = new Color(0.25f, 0.82f, 0.86f, 1f);
         private static readonly Color Warm = new Color(1f, 0.70f, 0.33f, 1f);
