@@ -25,6 +25,9 @@ namespace RiftRail
 
         private Text breakdownLabel;
         private Text healthLabel;
+        private Image bladeButton, pulseButton;
+        private Text bladeCooldownText, pulseCooldownText;
+        private static Sprite circleSprite;
         private int shownHealth = -1;
         private TitleScreen titleScreen;
         private TitleScreen editorPreview;
@@ -106,7 +109,10 @@ namespace RiftRail
 
             var canvas = GetComponentInParent<Canvas>();
             if (canvas != null)
+            {
                 titleScreen = TitleScreen.Create(canvas, chineseFont);
+                BuildActionButtons(canvas.transform);
+            }
         }
 
         private static void ApplyChineseFont()
@@ -149,6 +155,92 @@ namespace RiftRail
                 text.font = chineseFont;
         }
 
+        private void BuildActionButtons(Transform parent)
+        {
+            if (bladeButton != null)
+                return;
+
+            bladeButton = MakeActionButton(parent, "Blade Button", new Vector2(-196f, 104f), "J",
+                out bladeCooldownText);
+            pulseButton = MakeActionButton(parent, "Pulse Button", new Vector2(-96f, 104f), "K",
+                out pulseCooldownText);
+        }
+
+        private Image MakeActionButton(Transform parent, string name, Vector2 offset, string letter,
+            out Text cooldownText)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rect = (RectTransform)go.transform;
+            rect.anchorMin = rect.anchorMax = new Vector2(1f, 0f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = offset;
+            rect.sizeDelta = new Vector2(80f, 80f);
+
+            var image = go.GetComponent<Image>();
+            image.sprite = CircleSprite();
+            image.color = new Color(0.06f, 0.07f, 0.09f, 0.78f);
+            image.raycastTarget = false;
+
+            var letterText = new GameObject("Letter", typeof(RectTransform), typeof(Text));
+            letterText.transform.SetParent(go.transform, false);
+            var letterRect = (RectTransform)letterText.transform;
+            letterRect.anchorMin = letterRect.anchorMax = new Vector2(0.5f, 0.5f);
+            letterRect.anchoredPosition = new Vector2(0f, 6f);
+            letterRect.sizeDelta = new Vector2(70f, 50f);
+            var letterLabel = letterText.GetComponent<Text>();
+            letterLabel.text = letter;
+            letterLabel.font = chineseFont != null ? chineseFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            letterLabel.fontSize = 30;
+            letterLabel.alignment = TextAnchor.MiddleCenter;
+            letterLabel.color = new Color(0.96f, 0.97f, 1f);
+            letterLabel.raycastTarget = false;
+
+            var sub = new GameObject("Cooldown", typeof(RectTransform), typeof(Text));
+            sub.transform.SetParent(go.transform, false);
+            var subRect = (RectTransform)sub.transform;
+            subRect.anchorMin = subRect.anchorMax = new Vector2(0.5f, 0.5f);
+            subRect.anchoredPosition = new Vector2(0f, -24f);
+            subRect.sizeDelta = new Vector2(76f, 24f);
+            cooldownText = sub.GetComponent<Text>();
+            cooldownText.text = "就绪";
+            cooldownText.font = letterLabel.font;
+            cooldownText.fontSize = 13;
+            cooldownText.alignment = TextAnchor.MiddleCenter;
+            cooldownText.color = new Color(0.62f, 0.92f, 0.72f);
+            cooldownText.raycastTarget = false;
+            return image;
+        }
+
+        private static Sprite CircleSprite()
+        {
+            if (circleSprite != null)
+                return circleSprite;
+
+            const int size = 128;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var pixels = new Color[size * size];
+            float half = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x - half + 0.5f) / half;
+                    float dy = (y - half + 0.5f) / half;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float alpha = 1f - Mathf.SmoothStep(0.86f, 0.98f, d);
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+            texture.SetPixels(pixels);
+            texture.Apply();
+            circleSprite = Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f));
+            return circleSprite;
+        }
+
         private void UpdateCombat()
         {
             if (combat == null)
@@ -164,6 +256,23 @@ namespace RiftRail
             string blade = cooldown == 0 ? "就绪" : $"{cooldown / 10f:0.0} 秒";
             string pulse = energy == RunnerCombat.EnergyCapacity ? "就绪" : $"{energy}/{RunnerCombat.EnergyCapacity}";
             combatLabel.text = $"J  回旋刃 {blade}    /    K  脉冲 {pulse}";
+
+            if (bladeCooldownText != null)
+            {
+                bladeCooldownText.text = cooldown == 0 ? "就绪" : $"{cooldown / 10f:0.0}s";
+                bladeCooldownText.color = cooldown == 0
+                    ? new Color(0.62f, 0.92f, 0.72f)
+                    : new Color(0.95f, 0.72f, 0.35f);
+            }
+
+            if (pulseCooldownText != null)
+            {
+                bool ready = energy == RunnerCombat.EnergyCapacity;
+                pulseCooldownText.text = ready ? "就绪" : $"{energy}/{RunnerCombat.EnergyCapacity}";
+                pulseCooldownText.color = ready
+                    ? new Color(0.62f, 0.92f, 0.72f)
+                    : new Color(0.95f, 0.72f, 0.35f);
+            }
         }
 
         private void OnEnable()
@@ -199,7 +308,7 @@ namespace RiftRail
                 else if (distance >= 48 && distance < 62)
                     tutorial = "地刺   /   <color=#FFB454>按 空格 跳过</color>";
                 else if (distance >= 72 && distance < 84)
-                    tutorial = "刺坑   /   <color=#FFB454>空格 跳过，空中 S 下坠 → W 落绳</color>";
+                    tutorial = "刺坑   /   <color=#FFB454>空格 跳过，跳上绳会自动吸附</color>";
                 else if (distance >= 100 && distance < 116)
                     tutorial = "悬刺   /   <color=#FFB454>按 S 滑铲</color>";
                 else if (distance >= 120 && distance < 136)
@@ -366,6 +475,11 @@ namespace RiftRail
             foreach (GameObject element in hudElements)
                 if (element != null)
                     element.SetActive(visible);
+
+            if (bladeButton != null)
+                bladeButton.gameObject.SetActive(visible);
+            if (pulseButton != null)
+                pulseButton.gameObject.SetActive(visible);
 
             if (visible && resultPanel != null)
                 resultPanel.SetActive(runner != null
