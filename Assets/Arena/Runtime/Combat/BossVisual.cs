@@ -3,13 +3,13 @@ using UnityEngine;
 namespace RiftRail
 {
     /// <summary>
-    /// 墨龙 Boss：把原来的守卫模型藏起来，用 primitive 拼一条朝左的黑墨长龙，
-    /// 红眼 + 墨色身体，血条仍然走 HUD。
+    /// 墨龙 Boss：整条龙做成朝左的平面剪影（薄片 + 层次），
+    /// 和相机 8° 偏航下的水墨风格一致，避免实体块面糊成一团。
     /// </summary>
     public sealed class BossVisual : MonoBehaviour
     {
-        private static readonly Color Ink = new Color(0.05f, 0.055f, 0.07f);
-        private static readonly Color InkSoft = new Color(0.11f, 0.12f, 0.15f);
+        private static readonly Color Ink = new Color(0.045f, 0.05f, 0.065f);
+        private static readonly Color InkSoft = new Color(0.10f, 0.11f, 0.14f);
         private static readonly Color Eye = new Color(1f, 0.18f, 0.12f);
 
         public static void Attach(Transform guardian)
@@ -22,6 +22,9 @@ namespace RiftRail
             Renderer[] oldParts = guardian.GetComponentsInChildren<Renderer>(true);
             var body = new GameObject("Ink dragon");
             body.transform.SetParent(guardian, false);
+            // 龙头原本会被顶部血条面板挡住：整体下移并缩小一档，让剪影完整露出来。
+            body.transform.localPosition = new Vector3(0f, -0.75f, 0f);
+            body.transform.localScale = Vector3.one * 0.9f;
             body.AddComponent<BossVisual>().Build();
             foreach (Renderer part in oldParts)
                 if (part != null && part.transform.IsChildOf(guardian) && !part.transform.IsChildOf(body.transform))
@@ -30,42 +33,55 @@ namespace RiftRail
 
         private void Build()
         {
+            // 背后的翼：一整片蝙蝠翼剪影，先画在后面。
+            Part("Wing", PrimitiveType.Cube, new Vector3(0.45f, 0.62f, 0.14f),
+                new Vector3(2.6f, 1.25f, 0.03f), InkSoft, Quaternion.Euler(0f, 0f, -12f));
+            Part("Wing notch", PrimitiveType.Cube, new Vector3(1.45f, 0.18f, 0.15f),
+                new Vector3(1.15f, 0.85f, 0.03f), Ink, Quaternion.Euler(0f, 0f, 24f));
+
+            // 身体：横向长条，z 方向压薄，读起来是剪影。
             Part("Body", PrimitiveType.Capsule, new Vector3(0.55f, 0f, 0f),
-                new Vector3(1.05f, 0.95f, 0.95f), Ink, Quaternion.Euler(0f, 0f, 90f));
-            Part("Neck", PrimitiveType.Capsule, new Vector3(-0.75f, 0.18f, 0f),
-                new Vector3(0.55f, 0.55f, 0.55f), Ink, Quaternion.Euler(0f, 0f, 62f));
-            Part("Chest", PrimitiveType.Sphere, new Vector3(-0.45f, 0.12f, 0f),
-                new Vector3(0.95f, 0.9f, 0.9f), Ink, Quaternion.identity);
-            Part("Head", PrimitiveType.Sphere, new Vector3(-1.25f, 0.40f, 0f),
-                new Vector3(0.68f, 0.58f, 0.58f), Ink, Quaternion.identity);
-            Part("Snout", PrimitiveType.Cube, new Vector3(-1.62f, 0.34f, 0f),
-                new Vector3(0.55f, 0.24f, 0.36f), Ink, Quaternion.Euler(0f, 0f, -10f));
-            Part("Jaw", PrimitiveType.Cube, new Vector3(-1.55f, 0.16f, 0f),
-                new Vector3(0.46f, 0.10f, 0.32f), InkSoft, Quaternion.Euler(0f, 0f, 8f));
+                new Vector3(0.85f, 1.25f, 0.30f), Ink, Quaternion.Euler(0f, 0f, 90f));
+            Part("Chest", PrimitiveType.Sphere, new Vector3(-0.45f, 0.05f, -0.02f),
+                new Vector3(0.85f, 0.8f, 0.32f), Ink, Quaternion.identity);
 
-            Part("Eye L", PrimitiveType.Sphere, new Vector3(-1.28f, 0.32f, 0.20f),
-                new Vector3(0.10f, 0.08f, 0.08f), Eye, Quaternion.identity);
-            Part("Eye R", PrimitiveType.Sphere, new Vector3(-1.28f, 0.32f, -0.20f),
-                new Vector3(0.10f, 0.08f, 0.08f), Eye, Quaternion.identity);
+            // 脖子：两段 S 形，头抬到画面上方。
+            Part("Neck lower", PrimitiveType.Capsule, new Vector3(0.05f, 0.52f, -0.02f),
+                new Vector3(0.38f, 0.62f, 0.28f), Ink, Quaternion.Euler(0f, 0f, 46f));
+            Part("Neck upper", PrimitiveType.Capsule, new Vector3(-0.62f, 0.82f, -0.02f),
+                new Vector3(0.32f, 0.55f, 0.26f), Ink, Quaternion.Euler(0f, 0f, 12f));
 
-            Part("Horn L", PrimitiveType.Cube, new Vector3(-0.98f, 0.55f, 0.16f),
-                new Vector3(0.42f, 0.08f, 0.08f), InkSoft, Quaternion.Euler(0f, 0f, 38f));
-            Part("Horn R", PrimitiveType.Cube, new Vector3(-0.98f, 0.55f, -0.16f),
-                new Vector3(0.42f, 0.08f, 0.08f), InkSoft, Quaternion.Euler(0f, 0f, 38f));
+            // 头：朝左，吻部前伸，角向后。
+            Part("Head", PrimitiveType.Sphere, new Vector3(-1.15f, 0.95f, -0.02f),
+                new Vector3(0.62f, 0.52f, 0.30f), Ink, Quaternion.identity);
+            Part("Snout", PrimitiveType.Cube, new Vector3(-1.52f, 0.86f, -0.02f),
+                new Vector3(0.55f, 0.20f, 0.26f), Ink, Quaternion.Euler(0f, 0f, -14f));
+            Part("Jaw", PrimitiveType.Cube, new Vector3(-1.42f, 0.72f, -0.02f),
+                new Vector3(0.45f, 0.08f, 0.24f), InkSoft, Quaternion.Euler(0f, 0f, 4f));
 
-            Part("Wing L", PrimitiveType.Cube, new Vector3(0.25f, 0.55f, 0.62f),
-                new Vector3(1.35f, 0.85f, 0.05f), InkSoft, Quaternion.Euler(-42f, 0f, 16f));
-            Part("Wing R", PrimitiveType.Cube, new Vector3(0.25f, 0.55f, -0.62f),
-                new Vector3(1.35f, 0.85f, 0.05f), InkSoft, Quaternion.Euler(42f, 0f, 16f));
-            Part("Wing tip L", PrimitiveType.Cube, new Vector3(0.85f, 0.78f, 0.95f),
-                new Vector3(0.55f, 0.30f, 0.05f), InkSoft, Quaternion.Euler(-52f, 0f, 38f));
-            Part("Wing tip R", PrimitiveType.Cube, new Vector3(0.85f, 0.78f, -0.95f),
-                new Vector3(0.55f, 0.30f, 0.05f), InkSoft, Quaternion.Euler(52f, 0f, 38f));
+            Part("Eye", PrimitiveType.Sphere, new Vector3(-1.28f, 1.00f, -0.18f),
+                new Vector3(0.10f, 0.09f, 0.05f), Eye, Quaternion.identity);
 
-            Part("Tail", PrimitiveType.Capsule, new Vector3(2.0f, -0.18f, 0f),
-                new Vector3(0.5f, 1.3f, 0.45f), Ink, Quaternion.Euler(0f, 0f, 110f));
-            Part("Tail tip", PrimitiveType.Cube, new Vector3(3.15f, -0.5f, 0f),
-                new Vector3(0.9f, 0.12f, 0.14f), InkSoft, Quaternion.Euler(0f, 0f, -28f));
+            Part("Horn", PrimitiveType.Cube, new Vector3(-0.95f, 1.22f, -0.02f),
+                new Vector3(0.55f, 0.08f, 0.06f), InkSoft, Quaternion.Euler(0f, 0f, 26f));
+
+            // 背刺：给上缘加锯齿。
+            for (int i = 0; i < 5; i++)
+                Part($"Spine {i}", PrimitiveType.Cube,
+                    new Vector3(0.0f + i * 0.36f, 0.52f - i * 0.015f, 0.02f),
+                    new Vector3(0.14f, 0.26f, 0.05f), InkSoft, Quaternion.Euler(0f, 0f, -30f));
+
+            // 尾巴：两段收细，末端上挑。
+            Part("Tail 1", PrimitiveType.Capsule, new Vector3(1.75f, -0.10f, 0f),
+                new Vector3(0.42f, 1.05f, 0.26f), Ink, Quaternion.Euler(0f, 0f, 100f));
+            Part("Tail 2", PrimitiveType.Capsule, new Vector3(2.85f, -0.42f, 0f),
+                new Vector3(0.30f, 0.85f, 0.22f), Ink, Quaternion.Euler(0f, 0f, 112f));
+            Part("Tail tip", PrimitiveType.Cube, new Vector3(3.6f, -0.72f, 0f),
+                new Vector3(0.75f, 0.10f, 0.10f), InkSoft, Quaternion.Euler(0f, 0f, -32f));
+
+            // 前爪：垂在身体下方。
+            Part("Claw", PrimitiveType.Cube, new Vector3(-0.35f, -0.55f, -0.05f),
+                new Vector3(0.30f, 0.40f, 0.12f), InkSoft, Quaternion.Euler(0f, 0f, 22f));
         }
 
         private void Part(string name, PrimitiveType type, Vector3 position, Vector3 scale,
