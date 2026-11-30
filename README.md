@@ -232,7 +232,7 @@ Assets/
     Runtime/
       Movement/               # 跑、跳、二段跳、滑铲、落绳、镜头
         RunnerController.cs
-        RunnerCamera.cs
+        RunnerCamera.cs       # 侧视跟随；6° 俯角 + 8° 偏航露出体积
       World/                  # 路段生成、陷阱、绳索
         EndlessTrack.cs
         GroundTrap.cs
@@ -252,6 +252,8 @@ Assets/
         ScoreLedger.cs        # 竞技场分与自创段分账
       Presentation/           # HUD、音效、粒子、屏幕反馈
         RunnerHud.cs
+        TitleScreen.cs        # 运行时搭建的开始界面
+        ArenaLighting.cs      # 斜射主光 + 软阴影 + 环境光
         RunnerScreenFlash.cs
         RunnerFeedback.cs
         RunnerEffects.cs

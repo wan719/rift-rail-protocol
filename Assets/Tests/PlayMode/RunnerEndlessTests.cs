@@ -552,7 +552,11 @@ public class RunnerEndlessTests
         Assert.That(runner.isKinematic, Is.True);
         Assert.That(runner.position.x, Is.EqualTo(2f).Within(0.01f));
         Assert.That(runner.position.y, Is.GreaterThan(0.95f));
-        Assert.That(Camera.main.transform.position.x, Is.EqualTo(5.5f).Within(0.2f));
+        Camera view = Camera.main;
+        float reach = -view.transform.position.z / Mathf.Max(0.01f, view.transform.forward.z);
+        Vector3 lookAt = view.transform.position + view.transform.forward * reach;
+        Assert.That(lookAt.x, Is.EqualTo(5.5f).Within(0.2f));
+        Assert.That(lookAt.z, Is.EqualTo(0f).Within(0.05f));
         var opening = new Dictionary<int, string>();
         foreach (Transform item in segments)
             if (item.gameObject.activeSelf)

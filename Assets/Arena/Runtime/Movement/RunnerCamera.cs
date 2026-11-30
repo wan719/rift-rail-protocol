@@ -16,11 +16,18 @@ namespace RiftRail
         [SerializeField, Min(0f)] private float bossOrthoSize = 5.75f;
         [SerializeField, Min(0f)] private float flightOrthoSize = 6.15f;
 
+        [Header("Depth")]
+        [Tooltip("俯角：相机稍微低头，露出路面顶面和物体侧面。")]
+        [SerializeField, Range(0f, 20f)] private float pitchDegrees = 6f;
+        [Tooltip("偏航：相机稍微侧过身，让弯折的侧面吃到光。")]
+        [SerializeField, Range(0f, 20f)] private float yawDegrees = 8f;
+
         private Camera view;
         private RunnerController runnerController;
         private float baseY;
         private float baseZ;
         private float baseOrthoSize;
+        private float viewDistance;
         private float focusX;
         private float shakeStrength;
         private float shakeRemaining;
@@ -36,6 +43,8 @@ namespace RiftRail
                 baseOrthoSize = view.orthographicSize;
             baseY = transform.position.y;
             baseZ = transform.position.z;
+            viewDistance = Mathf.Max(0.01f, Mathf.Abs(baseZ));
+            transform.rotation = Quaternion.Euler(pitchDegrees, yawDegrees, 0f);
             if (encounter == null)
                 encounter = FindFirstObjectByType<RailBossEncounter>();
             if (runner != null)
@@ -50,6 +59,8 @@ namespace RiftRail
 
             if (GetComponent<RunnerBackdrop>() == null)
                 gameObject.AddComponent<RunnerBackdrop>();
+            if (GetComponent<ArenaLighting>() == null)
+                gameObject.AddComponent<ArenaLighting>();
         }
 
         private void OnEnable() => Instance = this;
@@ -119,7 +130,9 @@ namespace RiftRail
                     shakeStrength = 0f;
             }
 
-            transform.position = new Vector3(focusX + jolt.x, baseY + jolt.y, baseZ);
+            // 相机是斜的：反推位置，让 (focusX, baseY, 0) 仍然落在画面中心。
+            Vector3 target = new Vector3(focusX + jolt.x, baseY + jolt.y, 0f);
+            transform.position = target - transform.forward * viewDistance;
         }
     }
 }
