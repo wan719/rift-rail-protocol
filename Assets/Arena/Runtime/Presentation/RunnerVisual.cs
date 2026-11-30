@@ -3,16 +3,14 @@ using UnityEngine;
 namespace RiftRail
 {
     /// <summary>
-    /// 用 primitive 拼的跑者：深色紧身衣、青色目镜、红围巾。
-    /// 尺寸对齐 1.6 米胶囊，脚底在 -0.8、头顶在 +0.8，挂在原 Visuals 下面，
-    /// 这样挤压/翻转仍由 RunnerController 驱动，四肢摆动由这里补。
+    /// 火柴人跑者：头 + 一根躯干 + 四条肢体 + 围巾，全部用高亮浅色，
+    /// 在 45 像素高度也能一眼看清手脚。尺寸对齐 1.6 米胶囊，挂在原 Visuals 下。
     /// </summary>
     public sealed class RunnerVisual : MonoBehaviour
     {
-        private static readonly Color Suit = new Color(0.66f, 0.70f, 0.77f);
-        private static readonly Color Plate = new Color(0.20f, 0.23f, 0.29f);
+        private static readonly Color Stick = new Color(0.93f, 0.95f, 0.99f);
         private static readonly Color Glow = new Color(0.22f, 0.95f, 1f);
-        private static readonly Color Scarf = new Color(0.94f, 0.34f, 0.20f);
+        private static readonly Color Scarf = new Color(0.96f, 0.34f, 0.20f);
 
         private Transform torso;
         private Transform head;
@@ -45,47 +43,31 @@ namespace RiftRail
         private void Build()
         {
             controller = GetComponentInParent<RunnerController>();
-            // 视觉上放大 12%，让 45 像素高的角色也能看出是人形；碰撞体仍是 1.6 米胶囊。
             transform.localScale = Vector3.one * 1.12f;
 
-            torso = Part("Torso", PrimitiveType.Cube, new Vector3(0f, 0.28f, 0f),
-                new Vector3(0.36f, 0.44f, 0.24f), Suit, Vector3.zero);
-            Part("Chest plate", PrimitiveType.Cube, new Vector3(0.03f, 0.34f, 0f),
-                new Vector3(0.30f, 0.20f, 0.26f), Plate, Vector3.zero, torso);
+            torso = Part("Torso", PrimitiveType.Capsule, new Vector3(0f, 0.30f, 0f),
+                new Vector3(0.075f, 0.26f, 0.075f), Stick);
 
-            head = Part("Head", PrimitiveType.Sphere, new Vector3(0.02f, 0.62f, 0f),
-                new Vector3(0.26f, 0.28f, 0.26f), Suit, Vector3.zero);
-            Part("Visor", PrimitiveType.Cube, new Vector3(0.12f, 0.63f, 0f),
-                new Vector3(0.05f, 0.07f, 0.19f), Glow, Vector3.zero, head);
-            Part("Hood", PrimitiveType.Cube, new Vector3(-0.06f, 0.70f, 0f),
-                new Vector3(0.16f, 0.10f, 0.22f), Plate, Vector3.zero, head);
+            head = Part("Head", PrimitiveType.Sphere, new Vector3(0.01f, 0.63f, 0f),
+                new Vector3(0.26f, 0.28f, 0.26f), Stick);
+            Part("Visor", PrimitiveType.Cube, new Vector3(0.12f, 0.64f, 0f),
+                new Vector3(0.05f, 0.07f, 0.19f), Glow, head);
 
-            Part("Chest strip", PrimitiveType.Cube, new Vector3(0.16f, 0.36f, 0f),
-                new Vector3(0.04f, 0.05f, 0.24f), Glow, Vector3.zero, torso);
-            Part("Hips", PrimitiveType.Cube, new Vector3(0f, 0.02f, 0f),
-                new Vector3(0.30f, 0.16f, 0.22f), Plate, Vector3.zero, torso);
-
-            frontArm = Limb("Front arm", new Vector3(0.02f, 0.44f, 0.17f), 0.095f, 0.46f, Suit, 34f);
-            backArm = Limb("Back arm", new Vector3(0.02f, 0.44f, -0.17f), 0.095f, 0.46f, Suit, -52f);
-            frontLeg = Limb("Front leg", new Vector3(0f, -0.10f, 0.10f), 0.11f, 0.60f, Suit, -26f);
-            backLeg = Limb("Back leg", new Vector3(0f, -0.10f, -0.10f), 0.11f, 0.60f, Suit, 30f);
-
-            Part("Boot front", PrimitiveType.Cube, new Vector3(0.04f, -0.74f, 0.14f),
-                new Vector3(0.18f, 0.10f, 0.14f), Plate, Vector3.zero, torso);
-            Part("Boot back", PrimitiveType.Cube, new Vector3(0.02f, -0.74f, -0.10f),
-                new Vector3(0.18f, 0.10f, 0.14f), Plate, new Vector3(0f, 0f, 0f), torso);
+            frontArm = Limb("Front arm", new Vector3(0.01f, 0.50f, 0.07f), 0.034f, 0.44f, 38f);
+            backArm = Limb("Back arm", new Vector3(0.01f, 0.50f, -0.07f), 0.034f, 0.44f, -56f);
+            frontLeg = Limb("Front leg", new Vector3(0f, 0.02f, 0.06f), 0.038f, 0.66f, -24f);
+            backLeg = Limb("Back leg", new Vector3(0f, 0.02f, -0.06f), 0.038f, 0.66f, 28f);
 
             scarfSegments = new Transform[3];
             for (int i = 0; i < scarfSegments.Length; i++)
             {
-                float x = -0.20f - i * 0.13f;
                 scarfSegments[i] = Part($"Scarf {i + 1}", PrimitiveType.Cube,
-                    new Vector3(x, 0.50f + i * 0.02f, 0f),
-                    new Vector3(0.16f, 0.09f, 0.11f), Scarf, new Vector3(0f, 0f, 8f + i * 6f), torso);
+                    new Vector3(-0.13f - i * 0.11f, 0.56f + i * 0.02f, 0f),
+                    new Vector3(0.13f, 0.07f, 0.08f), Scarf, torso);
             }
         }
 
-        private Transform Limb(string name, Vector3 pivot, float radius, float length, Color color, float angle)
+        private Transform Limb(string name, Vector3 pivot, float radius, float length, float angle)
         {
             var root = new GameObject(name).transform;
             root.SetParent(torso, false);
@@ -98,19 +80,18 @@ namespace RiftRail
             mesh.transform.SetParent(root, false);
             mesh.transform.localPosition = new Vector3(0f, -length * 0.5f, 0f);
             mesh.transform.localScale = new Vector3(radius * 2f, length * 0.5f, radius * 2f);
-            Paint(mesh, color);
+            Paint(mesh, Stick);
             return root;
         }
 
         private Transform Part(string name, PrimitiveType type, Vector3 position, Vector3 scale,
-            Color color, Vector3 euler, Transform parent = null)
+            Color color, Transform parent = null)
         {
             var go = GameObject.CreatePrimitive(type);
             go.name = name;
             Object.Destroy(go.GetComponent<Collider>());
             go.transform.SetParent(parent != null ? parent : transform, false);
             go.transform.localPosition = position;
-            go.transform.localRotation = Quaternion.Euler(euler);
             go.transform.localScale = scale;
             Paint(go, color);
             return go.transform;
@@ -125,9 +106,9 @@ namespace RiftRail
             if (material.HasProperty("_BaseColor"))
                 material.SetColor("_BaseColor", color);
             if (material.HasProperty("_Smoothness"))
-                material.SetFloat("_Smoothness", 0.18f);
+                material.SetFloat("_Smoothness", 0.2f);
             if (material.HasProperty("_Metallic"))
-                material.SetFloat("_Metallic", 0.1f);
+                material.SetFloat("_Metallic", 0f);
             go.GetComponent<Renderer>().sharedMaterial = material;
         }
 
@@ -137,17 +118,17 @@ namespace RiftRail
             float speed = running ? (controller.IsSliding ? 4f : 12f) : 2.4f;
             cycle += Time.deltaTime * speed;
 
-            float swing = Mathf.Sin(cycle) * (running ? 26f : 8f);
+            float swing = Mathf.Sin(cycle) * (running ? 28f : 9f);
             if (frontLeg != null)
-                frontLeg.localRotation = Quaternion.Euler(0f, 0f, -26f - swing);
+                frontLeg.localRotation = Quaternion.Euler(0f, 0f, -24f - swing);
             if (backLeg != null)
-                backLeg.localRotation = Quaternion.Euler(0f, 0f, 30f + swing);
+                backLeg.localRotation = Quaternion.Euler(0f, 0f, 28f + swing);
             if (frontArm != null)
-                frontArm.localRotation = Quaternion.Euler(0f, 0f, 34f + swing * 0.8f);
+                frontArm.localRotation = Quaternion.Euler(0f, 0f, 38f + swing * 0.9f);
             if (backArm != null)
-                backArm.localRotation = Quaternion.Euler(0f, 0f, -52f - swing * 0.8f);
+                backArm.localRotation = Quaternion.Euler(0f, 0f, -56f - swing * 0.9f);
 
-            lean = Mathf.Lerp(lean, running ? -12f : 0f, 1f - Mathf.Exp(-6f * Time.deltaTime));
+            lean = Mathf.Lerp(lean, running ? -10f : 0f, 1f - Mathf.Exp(-6f * Time.deltaTime));
             if (torso != null)
                 torso.localRotation = Quaternion.Euler(0f, 0f, lean);
 
@@ -155,8 +136,8 @@ namespace RiftRail
             {
                 for (int i = 0; i < scarfSegments.Length; i++)
                 {
-                    float wave = Mathf.Sin(cycle * 1.6f - i * 0.6f) * (running ? 9f : 3f);
-                    scarfSegments[i].localRotation = Quaternion.Euler(0f, 0f, 10f + i * 6f + wave);
+                    float wave = Mathf.Sin(cycle * 1.6f - i * 0.6f) * (running ? 10f : 3f);
+                    scarfSegments[i].localRotation = Quaternion.Euler(0f, 0f, 10f + i * 7f + wave);
                 }
             }
         }
