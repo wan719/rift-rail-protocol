@@ -39,6 +39,8 @@ public class RunnerEndlessTests
         keyboard = InputSystem.AddDevice<Keyboard>();
         yield return SceneManager.LoadSceneAsync("Arena");
         FindSceneObjects();
+        // 老测试都按「一局一个 Boss」写，这里统一压成 1；序列测试再自己调回 3。
+        SetBossCount(GetBoss(), 1);
         yield return WaitFor(() => segments.childCount > 0);
         Time.timeScale = 2f;
     }
@@ -427,6 +429,38 @@ public class RunnerEndlessTests
         Assert.That(PlayerPrefs.HasKey(BestKey), Is.False);
     }
 
+    [UnityTest]
+    public IEnumerator BossSequenceQueuesASecondBossAfterTheFlight()
+    {
+        Component boss = GetBoss();
+        SetBossCount(boss, 3);
+        yield return Tap(Key.R);
+        yield return StartAt(162f);
+        yield return WaitFor(() => BossState(boss) == "Boss");
+        Assert.That(CombatValue<int>(boss, "BossHealth"), Is.EqualTo(3));
+
+        for (int round = 0; round < 3; round++)
+        {
+            yield return DodgeSweep(boss, round);
+            yield return WaitFor(() => CombatValue<bool>(boss, "WeakPointOpen"));
+            yield return Tap(Key.J);
+            yield return WaitFor(() => CombatValue<int>(boss, "DamageScore") > 0 || runner.isKinematic);
+        }
+
+        yield return WaitFor(() => BossState(boss) == "Flight");
+        int scoreAfterFirst = CombatValue<int>(boss, "DamageScore");
+        yield return WaitFor(() => BossState(boss) == "Waiting");
+        Assert.That(CombatValue<int>(boss, "BossIndex"), Is.EqualTo(1));
+        Assert.That(CombatValue<bool>(boss, "HasNextBoss"), Is.True);
+
+        // 把下一场的触发点挪到脚边，避免测试为了跑 90 米踩到路中间的陷阱。
+        SetFloat(boss, "nextBossX", runner.position.x + 2f);
+        yield return WaitFor(() => BossState(boss) == "Boss");
+        Assert.That(CombatValue<int>(boss, "BossHealth"), Is.EqualTo(4));
+        Assert.That(CombatValue<int>(boss, "DamageScore"), Is.EqualTo(scoreAfterFirst));
+        Assert.That(CombatValue<int>(boss, "BossIndex"), Is.EqualTo(1));
+    }
+
     private IEnumerator DodgeSweep(Component boss, int round)
     {
         yield return WaitFor(() => CombatValue<int>(boss, "Round") == round);
@@ -498,6 +532,20 @@ public class RunnerEndlessTests
         SetSeed(track, 42);
         yield return Tap(Key.R);
         yield return StartAt(x);
+    }
+
+    private static void SetFloat(Component component, string fieldName, float value)
+    {
+        FieldInfo field = component.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.That(field, Is.Not.Null, $"Missing field {fieldName}");
+        field.SetValue(component, value);
+    }
+
+    private static void SetBossCount(Component boss, int count)
+    {
+        FieldInfo field = boss.GetType().GetField("bossCount", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.That(field, Is.Not.Null);
+        field.SetValue(boss, count);
     }
 
     private static void SetSeed(Component track, int seed)

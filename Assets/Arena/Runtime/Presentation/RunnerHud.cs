@@ -177,11 +177,11 @@ namespace RiftRail
             else if (incoming)
             {
                 encounterLabel.text =
-                    "前方轨道守卫   /   <color=#FFB454>准备跳跃</color>";
+                    $"前方向导守卫   {encounter.BossIndex + 1}/{encounter.BossCount}   /   <color=#FFB454>准备跳跃</color>";
             }
             else if (fighting)
             {
-                healthFill.anchorMax = new Vector2(encounter.BossHealth / 3f, 1f);
+                healthFill.anchorMax = new Vector2(encounter.BossHealth / (float)encounter.BossMaxBars, 1f);
                 string attack = encounter.AttacksLow ? "低扫" : "高扫";
                 string action = encounter.AttacksLow ? "按 空格 跳跃" : "按 S 滑铲";
                 if (encounter.IntroActive)

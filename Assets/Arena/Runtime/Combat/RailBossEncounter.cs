@@ -8,7 +8,6 @@ namespace RiftRail
     {
         public enum EncounterState { Waiting, Boss, Flight, Resumed }
 
-        private const float TriggerX = 170f;
         private const float ApproachDistance = 14f;
         private const float IntroDuration = 1.4f;
         private const float FirstWarningDuration = 1.8f;
@@ -35,8 +34,17 @@ namespace RiftRail
         [SerializeField] private ScoreRules scoreRules;
         [SerializeField, Min(1)] private int bossMaxHealth = 1200;
 
+        [Header("Boss sequence")]
+        [SerializeField, Min(0f)] private float firstBossX = 170f;
+        [SerializeField, Min(1)] private int bossCount = 3;
+        [SerializeField, Min(0f)] private float bossGap = 90f;
+        [Tooltip("每场 Boss 的血格数；不足时用最后一档。")]
+        [SerializeField] private int[] bossBars = { 3, 4, 5 };
+
         private readonly List<GameObject> pickups = new();
         private int damageDealt;
+        private int bossIndex;
+        private float nextBossX;
         private float elapsed;
         private float introElapsed;
         private int announcedRound = -1;
@@ -47,9 +55,17 @@ namespace RiftRail
         public int Round { get; private set; }
         public bool WeakPointOpen => State == EncounterState.Boss && weakPoint.enabled;
         public bool AttacksLow => Round % 2 == 0;
+        public int BossIndex => bossIndex;
+        public float NextBossX => nextBossX;
+        public int BossCount => bossCount;
+        public bool HasNextBoss => bossIndex + 1 < bossCount;
+        public int BossMaxBars => Mathf.Max(1,
+            bossBars != null && bossBars.Length > 0
+                ? bossBars[Mathf.Clamp(bossIndex, 0, bossBars.Length - 1)]
+                : 3);
         public bool Incoming => State == EncounterState.Waiting
             && runner.Phase == RunnerController.RunPhase.Running
-            && runner.TrackX >= TriggerX - ApproachDistance;
+            && runner.TrackX >= nextBossX - ApproachDistance;
         public bool AttackClear => runner != null && (AttacksLow ? runner.TrackY > 1.25f : runner.IsSliding);
         public bool PlayerOnDangerSide => runner != null && !AttackClear;
         public bool IntroActive => State == EncounterState.Boss && introElapsed < IntroDuration;
@@ -97,6 +113,15 @@ namespace RiftRail
                 PickupScore += (int)gained;
         }
 
+        private void Awake() => ResetSequence();
+
+        private void ResetSequence()
+        {
+            bossCount = Mathf.Max(1, bossCount);
+            bossIndex = 0;
+            nextBossX = firstBossX;
+        }
+
         private void OnEnable() => runner.PhaseChanged += OnRunnerPhase;
         private void OnDisable() => runner.PhaseChanged -= OnRunnerPhase;
 
@@ -110,6 +135,7 @@ namespace RiftRail
             if (phase == RunnerController.RunPhase.Ready)
             {
                 State = EncounterState.Waiting;
+                ResetSequence();
                 elapsed = 0f;
                 introElapsed = IntroDuration;
                 Round = 0;
@@ -132,9 +158,9 @@ namespace RiftRail
 
             switch (State)
             {
-                case EncounterState.Waiting when runner.TrackX >= TriggerX:
+                case EncounterState.Waiting when runner.TrackX >= nextBossX:
                     State = EncounterState.Boss;
-                    BossHealth = 3;
+                    BossHealth = BossMaxBars;
                     elapsed = 0f;
                     introElapsed = 0f;
                     announcedRound = -1;
@@ -166,7 +192,16 @@ namespace RiftRail
                     else
                     {
                         HideFlight();
-                        State = EncounterState.Resumed;
+                        if (HasNextBoss)
+                        {
+                            bossIndex++;
+                            nextBossX = runner.TrackX + bossGap;
+                            State = EncounterState.Waiting;
+                        }
+                        else
+                        {
+                            State = EncounterState.Resumed;
+                        }
                     }
                     break;
             }
