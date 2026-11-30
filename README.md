@@ -341,6 +341,6 @@ Assets/
 
 ## 10. 仓库
 
-- 分支：`runner-prototype`
+- 分支：`main`（`runner-prototype` 已并入 `main`）
 - 远端：<https://github.com/wan719/rift-rail-protocol>
 - 课程要求：`最终考核.docx` 第 4 题「跑酷」
