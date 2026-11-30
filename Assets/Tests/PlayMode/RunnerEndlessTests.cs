@@ -294,7 +294,7 @@ public class RunnerEndlessTests
             yield return DodgeSweep(boss, round);
             yield return WaitFor(() => CombatValue<bool>(boss, "WeakPointOpen"));
             yield return Tap(Key.J);
-            int damage = (round + 1) * 100;
+            int damage = (round + 1) * 800;
             yield return WaitFor(() => CombatValue<int>(boss, "DamageScore") >= damage || runner.isKinematic);
             Assert.That(runner.isKinematic && BossState(boss) != "Flight", Is.False,
                 $"Round {round}: damage={CombatValue<int>(boss, "DamageScore")} state={BossState(boss)} " +
@@ -302,9 +302,10 @@ public class RunnerEndlessTests
         }
 
         Assert.That(BossState(boss), Is.EqualTo("Flight"));
-        Assert.That(CombatValue<int>(boss, "DamageScore"), Is.EqualTo(300));
-        Assert.That(CombatValue<int>(boss, "KillScore"), Is.EqualTo(300));
-        Assert.That(CombatValue<int>(boss, "TimeScore"), Is.InRange(1, 510));
+        Assert.That(CombatValue<int>(boss, "DamageScore"), Is.EqualTo(2400));
+        Assert.That(CombatValue<int>(boss, "HealthScore"), Is.EqualTo(720));
+        Assert.That(CombatValue<int>(boss, "KillScore"), Is.EqualTo(480));
+        Assert.That(CombatValue<int>(boss, "TimeScore"), Is.InRange(1000, 13000));
         float start = FlightOrigin();
         for (int i = 0; i < 6; i++)
         {
@@ -334,10 +335,10 @@ public class RunnerEndlessTests
         yield return DodgeSweep(boss, 0);
         yield return WaitFor(() => CombatValue<bool>(boss, "WeakPointOpen"));
         yield return Tap(Key.K);
-        Assert.That(CombatValue<int>(boss, "DamageScore"), Is.EqualTo(200));
+        Assert.That(CombatValue<int>(boss, "DamageScore"), Is.EqualTo(1600));
         yield return Tap(Key.J);
         yield return WaitFor(() => BossState(boss) == "Flight");
-        Assert.That(CombatValue<int>(boss, "TimeScore"), Is.GreaterThan(300));
+        Assert.That(CombatValue<int>(boss, "TimeScore"), Is.GreaterThan(1000));
 
         yield return Tap(Key.R);
         AssertReady();

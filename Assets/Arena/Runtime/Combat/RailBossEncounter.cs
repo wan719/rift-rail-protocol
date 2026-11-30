@@ -33,8 +33,10 @@ namespace RiftRail
 
         [Header("Scoring")]
         [SerializeField] private ScoreRules scoreRules;
+        [SerializeField, Min(1)] private int bossMaxHealth = 1200;
 
         private readonly List<GameObject> pickups = new();
+        private int damageDealt;
         private float elapsed;
         private float introElapsed;
         private int announcedRound = -1;
@@ -69,6 +71,9 @@ namespace RiftRail
         public int TimeScore { get; private set; }
         public int FlightScore { get; private set; }
         public int PickupScore { get; private set; }
+        public int HealthScore { get; private set; }
+
+        public int BossMaxHealth => bossMaxHealth;
 
         /// <summary>计分配置；场景里没挂就用默认 100% 加成。</summary>
         public ScoreRules Rules => scoreRules ??= new ScoreRules();
@@ -76,8 +81,8 @@ namespace RiftRail
         /// <summary>竞技场距离分，走原作公式（距离 × 加成 × 100）。</summary>
         public long DistanceScore => Rules.DistanceScore(runner != null ? runner.Distance : 0f);
 
-        /// <summary>课程自创段：守卫与飞行奖励，不计入竞技场分。</summary>
-        public long CourseScore => DamageScore + KillScore + TimeScore + FlightScore;
+        /// <summary>课程自创段：守卫三段与飞行奖励，不计入竞技场分。</summary>
+        public long CourseScore => DamageScore + HealthScore + KillScore + TimeScore + FlightScore;
 
         /// <summary>竞技场分 = 距离 + 忍币。Boss 段和杀怪段在 P1 / P2 接进来。</summary>
         public long ArenaScore => DistanceScore + PickupScore;
@@ -109,7 +114,8 @@ namespace RiftRail
                 introElapsed = IntroDuration;
                 Round = 0;
                 BossHealth = 0;
-                DamageScore = KillScore = TimeScore = FlightScore = PickupScore = 0;
+                DamageScore = KillScore = TimeScore = FlightScore = PickupScore = HealthScore = 0;
+                damageDealt = 0;
                 announcedRound = -1;
                 sweepAnnounced = false;
             }
@@ -209,11 +215,14 @@ namespace RiftRail
 
             int applied = Mathf.Min(damage, BossHealth);
             BossHealth -= applied;
-            DamageScore += applied * 100;
+            int perBar = Mathf.Max(1, bossMaxHealth / 3);
+            damageDealt += applied * perBar;
+            DamageScore = (int)Rules.BossDamageScore(damageDealt);
+            HealthScore += applied * (int)Rules.BossHealthBreakScore(bossMaxHealth);
             if (BossHealth == 0)
             {
-                KillScore = 300;
-                TimeScore = Mathf.FloorToInt(Remaining * 40f);
+                KillScore = (int)Rules.BossFullBreakScore(bossMaxHealth);
+                TimeScore = (int)Rules.BossTimeScore(Remaining);
                 BeginBonusFlight(true);
             }
             return true;

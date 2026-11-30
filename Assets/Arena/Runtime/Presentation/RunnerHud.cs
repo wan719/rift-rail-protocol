@@ -23,6 +23,7 @@ namespace RiftRail
         [SerializeField] private RectTransform healthFill;
 
         private Text breakdownLabel;
+        private TitleScreen titleScreen;
         private static Font chineseFont;
         private long shownScore = -1L;
         private int shownDistance = -1;
@@ -49,6 +50,10 @@ namespace RiftRail
             breakdownLabel.text = string.Empty;
             breakdownLabel.raycastTarget = false;
             clone.SetActive(false);
+
+            var canvas = GetComponentInParent<Canvas>();
+            if (canvas != null)
+                titleScreen = TitleScreen.Create(canvas, chineseFont);
         }
 
         private static void ApplyChineseFont()
@@ -190,11 +195,20 @@ namespace RiftRail
             }
 
             var phase = runner.Phase;
+
+            bool atTitle = phase == RunnerController.RunPhase.Ready;
+            if (titleScreen != null)
+            {
+                titleScreen.SetVisible(atTitle);
+                if (atTitle)
+                    titleScreen.SetBest(endlessTrack != null ? endlessTrack.BestDistance : 0);
+            }
+
             if (phase == shownPhase)
                 return;
 
             shownPhase = phase;
-            resultPanel.SetActive(phase != RunnerController.RunPhase.Running);
+            resultPanel.SetActive(phase != RunnerController.RunPhase.Running && !atTitle);
             switch (phase)
             {
                 case RunnerController.RunPhase.Ready:
@@ -231,7 +245,7 @@ namespace RiftRail
                 return;
 
             long distanceScore = encounter.DistanceScore;
-            int courseScore = encounter.DamageScore + encounter.KillScore + encounter.TimeScore + encounter.FlightScore;
+            int courseScore = encounter.DamageScore + encounter.HealthScore + encounter.KillScore + encounter.TimeScore + encounter.FlightScore;
             int pickupScore = encounter.PickupScore;
             bool show = (distanceScore > 0 || courseScore > 0 || pickupScore > 0)
                 && (phase == RunnerController.RunPhase.Failed || phase == RunnerController.RunPhase.Complete);
@@ -242,7 +256,7 @@ namespace RiftRail
             string coins = pickupScore > 0 ? $"   忍币 {pickupScore:N0}" : string.Empty;
             breakdownLabel.text =
                 $"竞技场 {encounter.ArenaScore:N0}   距离 {distanceScore:N0}{coins}\n" +
-                $"自创段   伤害 {encounter.DamageScore}   击杀 {encounter.KillScore}   时间 {encounter.TimeScore}   飞行 {encounter.FlightScore}";
+                $"自创段   伤害 {encounter.DamageScore}   换血 {encounter.HealthScore}   击破 {encounter.KillScore}   时间 {encounter.TimeScore}   飞行 {encounter.FlightScore}";
         }
     }
 }
