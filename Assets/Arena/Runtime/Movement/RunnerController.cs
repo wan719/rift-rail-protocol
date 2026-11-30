@@ -80,6 +80,7 @@ namespace RiftRail
             standingHeight = capsule.height;
             standingCenter = capsule.center;
             visualBaseScale = visuals.localScale;
+            RunnerVisual.Attach(visuals);
             RunnerAudio.Initialize();
 
             actions = inputActions.FindActionMap("Runner", throwIfNotFound: true);

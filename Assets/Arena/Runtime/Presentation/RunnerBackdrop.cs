@@ -27,6 +27,8 @@ namespace RiftRail
         private Streak[] streaks;
         private Material buildingMaterial;
         private Material streakMaterial;
+        private Material skyMaterial;
+        private Material bridgeMaterial;
 
         private void Start()
         {
@@ -43,6 +45,8 @@ namespace RiftRail
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogDensity = 0.016f;
             RenderSettings.fogColor = new Color(0.05f, 0.08f, 0.13f);
+            BuildSky();
+            BuildBridges();
             BuildBuildings();
             BuildStreaks();
         }
@@ -70,9 +74,109 @@ namespace RiftRail
             }
         }
 
+        private void BuildSky()
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = "Rift sky";
+            Object.Destroy(go.GetComponent<Collider>());
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = new Vector3(0f, 0f, 120f);
+            go.transform.localScale = new Vector3(48f, 26f, 1f);
+
+            Shader shader = Shader.Find("RiftRail/Sky Unlit");
+            if (shader == null)
+                shader = Shader.Find("Unlit/Texture");
+            skyMaterial = new Material(shader) { name = "Rift sky" };
+            skyMaterial.mainTexture = CreateSkyTexture();
+            var renderer = go.GetComponent<Renderer>();
+            renderer.sharedMaterial = skyMaterial;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+        }
+
+        private static Texture2D CreateSkyTexture()
+        {
+            const int width = 512;
+            const int height = 256;
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            Color deep = new Color(0.012f, 0.022f, 0.042f);
+            Color horizon = new Color(0.06f, 0.13f, 0.19f);
+            Color rift = new Color(0.55f, 0.95f, 1f);
+
+            var pixels = new Color[width * height];
+            for (int y = 0; y < height; y++)
+            {
+                float t = y / (height - 1f);
+                Color sky = Color.Lerp(horizon, deep, Mathf.Pow(t, 0.65f));
+                sky += new Color(0.04f, 0.09f, 0.11f) * Mathf.Exp(-Mathf.Pow((t - 0.22f) * 5.5f, 2f));
+
+                for (int x = 0; x < width; x++)
+                {
+                    float u = x / (width - 1f);
+
+                    // 裂隙：一条带抖动的竖光，核心很亮、外圈衰减。
+                    float center = 0.70f + Mathf.Sin(t * 7.5f) * 0.016f + Mathf.Sin(t * 21f) * 0.007f;
+                    float d = Mathf.Abs(u - center);
+                    float core = Mathf.Exp(-Mathf.Pow(d / 0.007f, 2f));
+                    float glow = Mathf.Exp(-d / 0.055f);
+                    float vertical = Mathf.SmoothStep(0.08f, 0.92f, t);
+
+                    Color pixel = sky;
+                    pixel += rift * (core * 1.6f + glow * 0.42f) * vertical;
+
+                    // 远景窗光：稀疏亮点，压得很暗。
+                    float hash = Mathf.Abs(Mathf.Sin(u * 91.7f + t * 411.3f) * 43758.5453f);
+                    float sparkle = Mathf.Pow(hash % 1f, 60f) * 0.25f * Mathf.SmoothStep(0.05f, 0.55f, t);
+                    pixel += new Color(0.5f, 0.85f, 1f) * sparkle;
+
+                    pixels[y * width + x] = pixel;
+                }
+            }
+
+            texture.SetPixels(pixels);
+            texture.Apply();
+            return texture;
+        }
+
+        private void BuildBridges()
+        {
+            bridgeMaterial = CreateMaterial("Bridge", new Color(0.035f, 0.055f, 0.075f));
+            for (int i = 0; i < 3; i++)
+            {
+                float depth = 42f + i * 10f;
+                float y = -1.4f + i * 1.9f;
+                var bridge = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                bridge.name = $"Bridge {i + 1}";
+                Object.Destroy(bridge.GetComponent<Collider>());
+                bridge.transform.SetParent(transform, false);
+                bridge.transform.localPosition = new Vector3(i % 2 == 0 ? 4f : -6f, y, depth);
+                bridge.transform.localScale = new Vector3(64f, 0.26f, 0.6f);
+                var renderer = bridge.GetComponent<Renderer>();
+                renderer.sharedMaterial = bridgeMaterial;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+
+                var strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                strip.name = "Bridge lights";
+                Object.Destroy(strip.GetComponent<Collider>());
+                strip.transform.SetParent(bridge.transform, false);
+                strip.transform.localPosition = new Vector3(0f, 0.55f, 0f);
+                strip.transform.localScale = new Vector3(1f, 0.04f, 0.2f);
+                var stripRenderer = strip.GetComponent<Renderer>();
+                stripRenderer.sharedMaterial = new Material(streakMaterial) { color = new Color(0.18f, 0.72f, 0.82f, 1f) };
+                stripRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                stripRenderer.receiveShadows = false;
+            }
+        }
+
         private void BuildBuildings()
         {
-            int count = 9;
+            int count = 14;
             bands = new Band[count * 3];
             int cursor = 0;
             float[] depths = { 26f, 22f, 18f };
@@ -95,7 +199,7 @@ namespace RiftRail
                     go.transform.SetParent(transform, false);
                     float width = 1.5f + Random.Range(0f, 1.6f);
                     float height = heights[layer] * (0.55f + Random.Range(0f, 0.5f));
-                    float x = -14f + i * (28f / (count - 1)) + Random.Range(-0.8f, 0.8f);
+                    float x = -22f + i * (44f / (count - 1)) + Random.Range(-0.9f, 0.9f);
                     go.transform.localPosition = new Vector3(x, -5.2f + height * 0.5f, depths[layer]);
                     go.transform.localScale = new Vector3(width, height, 0.45f);
                     // 微微转一点，让侧面吃到光；正交相机下这就是最便宜的立体感来源。

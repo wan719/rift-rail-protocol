@@ -251,6 +251,7 @@ Assets/
         ScoreRules.cs         # 距离/忍币/Boss/杀怪四段公式
         ScoreLedger.cs        # 竞技场分与自创段分账
       Presentation/           # HUD、音效、粒子、屏幕反馈
+        RunnerVisual.cs       # primitive 拼的人形跑者（目镜 / 围巾 / 四肢摆动）
         RunnerHud.cs
         TitleScreen.cs        # 运行时搭建的开始界面
         ArenaLighting.cs      # 斜射主光 + 软阴影 + 环境光
@@ -260,6 +261,7 @@ Assets/
         RunnerAudio.cs
         RunnerBackdrop.cs
     Content/
+      Shaders/SkyUnlit.shader # 不吃雾的天空着色器（渐变 + 裂隙光）
       Resources/Routes/       # 9 个路段预制体，按 Routes/<名字> 加载
       Materials/              # 角色、轨道、危险标记材质
       Input/                  # InputSystem_Actions.inputactions
