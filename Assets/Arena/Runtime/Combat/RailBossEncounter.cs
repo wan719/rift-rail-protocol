@@ -128,7 +128,11 @@ namespace RiftRail
                 PickupScore += (int)gained;
         }
 
-        private void Awake() => ResetSequence();
+        private void Awake()
+        {
+            ResetSequence();
+            BossVisual.Attach(guardian != null ? guardian.transform : null);
+        }
 
         private void ResetSequence()
         {

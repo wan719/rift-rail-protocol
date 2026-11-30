@@ -3,8 +3,8 @@ using UnityEngine;
 namespace RiftRail
 {
     /// <summary>
-    /// Three cheap parallax bands and a few speed streaks. It is deliberately
-    /// generated at runtime so the scene stays small and the gameplay plane is untouched.
+    /// 水墨背景：浅色天空 + 三层远山剪影 + 近景竹林，全部程序化生成。
+    /// 图层跟着相机做视差，批处理模式下不构建。
     /// </summary>
     public sealed class RunnerBackdrop : MonoBehaviour
     {
@@ -13,22 +13,13 @@ namespace RiftRail
             public Transform Transform;
             public float BaseX;
             public float Parallax;
-        }
-
-        private struct Streak
-        {
-            public Transform Transform;
-            public float BaseX;
-            public float Drift;
+            public float Span;
         }
 
         private Camera view;
         private Band[] bands;
-        private Streak[] streaks;
-        private Material buildingMaterial;
-        private Material streakMaterial;
-        private Material skyMaterial;
-        private Material bridgeMaterial;
+        private Material mountainMaterial;
+        private Material bambooMaterial;
 
         private void Start()
         {
@@ -39,16 +30,17 @@ namespace RiftRail
             if (view == null)
                 return;
 
-            buildingMaterial = CreateMaterial("Backdrop", new Color(0.10f, 0.19f, 0.31f, 1f));
-            streakMaterial = CreateMaterial("Speed streak", new Color(0.30f, 0.88f, 1f, 0.16f));
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.016f;
-            RenderSettings.fogColor = new Color(0.05f, 0.08f, 0.13f);
+            RenderSettings.fogDensity = 0.0085f;
+            RenderSettings.fogColor = new Color(0.83f, 0.88f, 0.91f);
+
+            mountainMaterial = CreateMaterial("Ink mountain");
+            bambooMaterial = CreateMaterial("Ink bamboo");
+
             BuildSky();
-            BuildBridges();
-            BuildBuildings();
-            BuildStreaks();
+            BuildMountains();
+            BuildBamboo();
         }
 
         private void LateUpdate()
@@ -60,36 +52,29 @@ namespace RiftRail
             for (int i = 0; i < bands.Length; i++)
             {
                 Band band = bands[i];
-                float localX = Mathf.Repeat(band.BaseX - cameraX * band.Parallax + 15f, 30f) - 15f;
+                float span = band.Span;
+                float localX = Mathf.Repeat(band.BaseX - cameraX * band.Parallax + span * 0.5f, span) - span * 0.5f;
                 band.Transform.localPosition = new Vector3(localX, band.Transform.localPosition.y,
                     band.Transform.localPosition.z);
-            }
-
-            for (int i = 0; i < streaks.Length; i++)
-            {
-                Streak streak = streaks[i];
-                float localX = Mathf.Repeat(streak.BaseX - cameraX * streak.Drift + 14f, 28f) - 14f;
-                streak.Transform.localPosition = new Vector3(localX, streak.Transform.localPosition.y,
-                    streak.Transform.localPosition.z);
             }
         }
 
         private void BuildSky()
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            go.name = "Rift sky";
+            go.name = "Ink sky";
             Object.Destroy(go.GetComponent<Collider>());
             go.transform.SetParent(transform, false);
             go.transform.localPosition = new Vector3(0f, 0f, 120f);
-            go.transform.localScale = new Vector3(48f, 26f, 1f);
+            go.transform.localScale = new Vector3(60f, 34f, 1f);
 
             Shader shader = Shader.Find("RiftRail/Sky Unlit");
             if (shader == null)
                 shader = Shader.Find("Unlit/Texture");
-            skyMaterial = new Material(shader) { name = "Rift sky" };
-            skyMaterial.mainTexture = CreateSkyTexture();
+            var material = new Material(shader) { name = "Ink sky" };
+            material.mainTexture = CreateSkyTexture();
             var renderer = go.GetComponent<Renderer>();
-            renderer.sharedMaterial = skyMaterial;
+            renderer.sharedMaterial = material;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
         }
@@ -104,35 +89,34 @@ namespace RiftRail
                 filterMode = FilterMode.Bilinear
             };
 
-            Color deep = new Color(0.012f, 0.022f, 0.042f);
-            Color horizon = new Color(0.06f, 0.13f, 0.19f);
-            Color rift = new Color(0.55f, 0.95f, 1f);
+            Color top = new Color(0.62f, 0.76f, 0.86f);
+            Color bottom = new Color(0.90f, 0.93f, 0.94f);
+            Color cloud = new Color(0.97f, 0.97f, 0.96f);
+            Color sun = new Color(1f, 0.97f, 0.88f);
 
             var pixels = new Color[width * height];
             for (int y = 0; y < height; y++)
             {
                 float t = y / (height - 1f);
-                Color sky = Color.Lerp(horizon, deep, Mathf.Pow(t, 0.65f));
-                sky += new Color(0.04f, 0.09f, 0.11f) * Mathf.Exp(-Mathf.Pow((t - 0.22f) * 5.5f, 2f));
+                Color sky = Color.Lerp(bottom, top, Mathf.Pow(t, 0.85f));
 
                 for (int x = 0; x < width; x++)
                 {
                     float u = x / (width - 1f);
 
-                    // 裂隙：一条带抖动的竖光，核心很亮、外圈衰减。
-                    float center = 0.70f + Mathf.Sin(t * 7.5f) * 0.016f + Mathf.Sin(t * 21f) * 0.007f;
-                    float d = Mathf.Abs(u - center);
-                    float core = Mathf.Exp(-Mathf.Pow(d / 0.007f, 2f));
-                    float glow = Mathf.Exp(-d / 0.055f);
-                    float vertical = Mathf.SmoothStep(0.08f, 0.92f, t);
+                    // 淡淡的云带：低频正弦 + 哈希，做出水墨的湿边。
+                    float band = Mathf.Sin(u * 9.5f + t * 3.1f) * 0.5f + 0.5f;
+                    float band2 = Mathf.Sin(u * 21f - t * 5.5f) * 0.5f + 0.5f;
+                    float cloudMask = Mathf.SmoothStep(0.55f, 0.95f, band * 0.65f + band2 * 0.35f);
+                    cloudMask *= Mathf.SmoothStep(0.15f, 0.75f, t) * (1f - Mathf.SmoothStep(0.75f, 1f, t));
 
-                    Color pixel = sky;
-                    pixel += rift * (core * 1.6f + glow * 0.42f) * vertical;
+                    Color pixel = Color.Lerp(sky, cloud, cloudMask * 0.55f);
 
-                    // 远景窗光：稀疏亮点，压得很暗。
-                    float hash = Mathf.Abs(Mathf.Sin(u * 91.7f + t * 411.3f) * 43758.5453f);
-                    float sparkle = Mathf.Pow(hash % 1f, 60f) * 0.25f * Mathf.SmoothStep(0.05f, 0.55f, t);
-                    pixel += new Color(0.5f, 0.85f, 1f) * sparkle;
+                    // 低处的太阳：一个很淡的圆盘，呼应原作的月/日。
+                    float dx = (u - 0.24f) * 1.9f;
+                    float dy = (t - 0.42f) * 1.9f;
+                    float disc = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy) / 0.16f);
+                    pixel = Color.Lerp(pixel, sun, Mathf.SmoothStep(0f, 1f, disc) * 0.7f);
 
                     pixels[y * width + x] = pixel;
                 }
@@ -143,141 +127,100 @@ namespace RiftRail
             return texture;
         }
 
-        private void BuildBridges()
+        private void BuildMountains()
         {
-            bridgeMaterial = CreateMaterial("Bridge", new Color(0.035f, 0.055f, 0.075f));
-            for (int i = 0; i < 3; i++)
-            {
-                float depth = 42f + i * 10f;
-                float y = -1.4f + i * 1.9f;
-                var bridge = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                bridge.name = $"Bridge {i + 1}";
-                Object.Destroy(bridge.GetComponent<Collider>());
-                bridge.transform.SetParent(transform, false);
-                bridge.transform.localPosition = new Vector3(i % 2 == 0 ? 4f : -6f, y, depth);
-                bridge.transform.localScale = new Vector3(64f, 0.26f, 0.6f);
-                var renderer = bridge.GetComponent<Renderer>();
-                renderer.sharedMaterial = bridgeMaterial;
-                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                renderer.receiveShadows = false;
-
-                var strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                strip.name = "Bridge lights";
-                Object.Destroy(strip.GetComponent<Collider>());
-                strip.transform.SetParent(bridge.transform, false);
-                strip.transform.localPosition = new Vector3(0f, 0.55f, 0f);
-                strip.transform.localScale = new Vector3(1f, 0.04f, 0.2f);
-                var stripRenderer = strip.GetComponent<Renderer>();
-                stripRenderer.sharedMaterial = new Material(streakMaterial) { color = new Color(0.18f, 0.72f, 0.82f, 1f) };
-                stripRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                stripRenderer.receiveShadows = false;
-            }
-        }
-
-        private void BuildBuildings()
-        {
-            int count = 14;
-            bands = new Band[count * 3];
+            int perLayer = 8;
+            bands = new Band[perLayer * 3];
             int cursor = 0;
-            float[] depths = { 26f, 22f, 18f };
-            float[] parallaxes = { 0.18f, 0.34f, 0.52f };
-            float[] heights = { 3.2f, 4.2f, 5.2f };
+            float[] depths = { 95f, 62f, 38f };
+            float[] parallax = { 0.12f, 0.24f, 0.42f };
+            float[] heights = { 4.5f, 6f, 7.5f };
             Color[] colors =
             {
-                new Color(0.08f, 0.15f, 0.25f, 1f),
-                new Color(0.10f, 0.21f, 0.34f, 1f),
-                new Color(0.12f, 0.27f, 0.42f, 1f)
+                new Color(0.55f, 0.65f, 0.72f),
+                new Color(0.38f, 0.50f, 0.60f),
+                new Color(0.22f, 0.33f, 0.42f)
             };
 
             for (int layer = 0; layer < 3; layer++)
             {
-                for (int i = 0; i < count; i++)
+                for (int i = 0; i < perLayer; i++)
                 {
-                    GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    go.name = $"Backdrop {layer}-{i}";
+                    var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    go.name = $"Ink mountain {layer}-{i}";
                     Object.Destroy(go.GetComponent<Collider>());
                     go.transform.SetParent(transform, false);
-                    float width = 1.5f + Random.Range(0f, 1.6f);
-                    float height = heights[layer] * (0.55f + Random.Range(0f, 0.5f));
-                    float x = -22f + i * (44f / (count - 1)) + Random.Range(-0.9f, 0.9f);
-                    go.transform.localPosition = new Vector3(x, -5.2f + height * 0.5f, depths[layer]);
-                    go.transform.localScale = new Vector3(width, height, 0.45f);
-                    // 微微转一点，让侧面吃到光；正交相机下这就是最便宜的立体感来源。
-                    go.transform.localRotation = Quaternion.Euler(0f, Random.Range(7f, 16f) * (i % 2 == 0 ? 1f : -1f), 0f);
+
+                    float width = 5f + Random.Range(0f, 5f);
+                    float height = heights[layer] * (0.6f + Random.Range(0f, 0.5f));
+                    float x = -18f + i * (36f / (perLayer - 1)) + Random.Range(-2f, 2f);
+                    go.transform.localPosition = new Vector3(x, -8.6f + height * 0.5f, depths[layer] + 6f);
+                    go.transform.localScale = new Vector3(width, height, 0.4f);
+                    go.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(-6f, 6f));
+
                     var renderer = go.GetComponent<Renderer>();
-                    renderer.sharedMaterial = new Material(buildingMaterial) { color = colors[layer] };
+                    renderer.sharedMaterial = new Material(mountainMaterial) { color = colors[layer] };
                     renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     renderer.receiveShadows = false;
 
-                    if (layer < 2 && i % 4 == 0 && height > 2.4f)
-                        AddWindowStrip(go.transform, width, height);
                     bands[cursor++] = new Band
                     {
                         Transform = go.transform,
                         BaseX = x,
-                        Parallax = parallaxes[layer]
+                        Parallax = parallax[layer],
+                        Span = 36f
                     };
                 }
             }
-        }
 
-        private void AddWindowStrip(Transform building, float width, float height)
-        {
-            GameObject strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            strip.name = "Window strip";
-            Object.Destroy(strip.GetComponent<Collider>());
-            strip.transform.SetParent(building, false);
-            strip.transform.localPosition = new Vector3(0f, 0.12f, -0.52f);
-            strip.transform.localScale = new Vector3(0.16f, 0.42f, 0.05f);
-            var renderer = strip.GetComponent<Renderer>();
-            renderer.sharedMaterial = new Material(streakMaterial) { color = new Color(0.10f, 0.42f, 0.52f, 1f) };
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
-        }
-
-        private void BuildStreaks()
-        {
-            streaks = new Streak[12];
-            for (int i = 0; i < streaks.Length; i++)
+            for (int i = 0; i < 10; i++)
             {
-                GameObject go = new GameObject($"Speed streak {i}");
-                go.transform.SetParent(transform, false);
-                var line = go.AddComponent<LineRenderer>();
-                line.useWorldSpace = false;
-                line.positionCount = 2;
-                line.startWidth = 0.018f;
-                line.endWidth = 0.018f;
-                line.sharedMaterial = streakMaterial;
-                line.startColor = new Color(0.30f, 0.88f, 1f, 0.16f);
-                line.endColor = new Color(0.30f, 0.88f, 1f, 0.02f);
-                line.sortingOrder = 4;
-                float length = Random.Range(0.35f, 1.1f);
-                line.SetPosition(0, new Vector3(-length * 0.5f, 0f, 0f));
-                line.SetPosition(1, new Vector3(length * 0.5f, 0f, 0f));
-                float x = Random.Range(-14f, 14f);
-                float y = Random.Range(-4.2f, 4.2f);
-                go.transform.localPosition = new Vector3(x, y, 8f);
-                streaks[i] = new Streak
-                {
-                    Transform = go.transform,
-                    BaseX = x,
-                    Drift = 0.55f + Random.Range(0f, 0.5f)
-                };
+                var strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                strip.name = "Ink bridge";
+                Object.Destroy(strip.GetComponent<Collider>());
+                strip.transform.SetParent(transform, false);
+                strip.transform.localPosition = new Vector3(-16f + i * 3.6f, -2.2f + (i % 3) * 1.6f, 52f);
+                strip.transform.localScale = new Vector3(5.5f, 0.12f, 0.3f);
+                strip.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(-4f, 4f));
+                var renderer = strip.GetComponent<Renderer>();
+                renderer.sharedMaterial = new Material(mountainMaterial) { color = new Color(0.12f, 0.16f, 0.20f) };
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
             }
         }
 
-        private static Material CreateMaterial(string name, Color color)
+        private void BuildBamboo()
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                go.name = $"Bamboo {i}";
+                Object.Destroy(go.GetComponent<Collider>());
+                go.transform.SetParent(transform, false);
+
+                float x = -16f + i * 3.4f + Random.Range(-1f, 1f);
+                float height = 16f + Random.Range(0f, 8f);
+                go.transform.localPosition = new Vector3(x, -7f + height * 0.5f, 24f + Random.Range(0f, 6f));
+                go.transform.localScale = new Vector3(0.22f, height * 0.5f, 0.22f);
+                go.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(-3f, 3f));
+
+                var renderer = go.GetComponent<Renderer>();
+                renderer.sharedMaterial = new Material(bambooMaterial) { color = new Color(0.16f, 0.24f, 0.20f) };
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+        }
+
+        private static Material CreateMaterial(string name)
         {
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null)
                 shader = Shader.Find("Standard");
             if (shader == null)
                 shader = Shader.Find("Sprites/Default");
-            var material = new Material(shader) { name = name, color = color };
-            if (material.HasProperty("_BaseColor"))
-                material.SetColor("_BaseColor", color);
+            var material = new Material(shader) { name = name };
             if (material.HasProperty("_Smoothness"))
-                material.SetFloat("_Smoothness", 0.08f);
+                material.SetFloat("_Smoothness", 0.05f);
             if (material.HasProperty("_Metallic"))
                 material.SetFloat("_Metallic", 0f);
             return material;

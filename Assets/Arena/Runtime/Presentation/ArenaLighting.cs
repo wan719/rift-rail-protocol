@@ -18,15 +18,16 @@ namespace RiftRail
             if (sun == null)
                 return;
 
-            sun.transform.rotation = Quaternion.Euler(42f, -36f, 0f);
-            sun.intensity = 1.25f;
+            sun.transform.rotation = Quaternion.Euler(48f, -40f, 0f);
+            sun.intensity = 1.05f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.8f;
+            sun.shadowStrength = 0.35f;
             sun.shadowBias = 0.03f;
             sun.shadowNormalBias = 0.45f;
 
+            // 水墨背景是浅色，环境光要提上来，否则墨线和角色会糊成一块。
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.26f, 0.30f, 0.37f);
+            RenderSettings.ambientLight = new Color(0.60f, 0.65f, 0.70f);
         }
 
         private static Light FindSun()

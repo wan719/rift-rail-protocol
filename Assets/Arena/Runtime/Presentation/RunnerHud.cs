@@ -81,6 +81,29 @@ namespace RiftRail
                 healthLabel.raycastTarget = false;
             }
 
+            // 照原作把分数放右上、Boss 血条放顶部居中并染绿。
+            if (scoreLabel != null)
+            {
+                var scoreRect = (RectTransform)scoreLabel.transform;
+                scoreRect.anchorMin = new Vector2(1f, 1f);
+                scoreRect.anchorMax = new Vector2(1f, 1f);
+                scoreRect.pivot = new Vector2(1f, 1f);
+                scoreRect.anchoredPosition = new Vector2(-40f, -24f);
+                scoreLabel.alignment = TextAnchor.UpperRight;
+            }
+
+            if (healthFill != null)
+                healthFill.GetComponent<Image>().color = new Color(0.55f, 0.95f, 0.45f);
+
+            if (healthBar != null)
+            {
+                var barRect = (RectTransform)healthBar.transform;
+                barRect.anchorMin = new Vector2(0.5f, 1f);
+                barRect.anchorMax = new Vector2(0.5f, 1f);
+                barRect.pivot = new Vector2(0.5f, 1f);
+                barRect.anchoredPosition = new Vector2(0f, -28f);
+            }
+
             var canvas = GetComponentInParent<Canvas>();
             if (canvas != null)
                 titleScreen = TitleScreen.Create(canvas, chineseFont);

@@ -25,10 +25,30 @@ namespace RiftRail
                     continue;
                 Transform rail = renderer.transform;
                 float width = Mathf.Max(1f, rail.localScale.x);
+
+                // 原作是一条粗黑墨线：把轨道上所有亮色件都染成墨色，再叠一条薄墨带。
+                foreach (Renderer part in segment.GetComponentsInChildren<Renderer>(true))
+                {
+                    string partName = part.gameObject.name.ToLowerInvariant();
+                    if (!partName.Contains("rail") && !partName.Contains("strip") && !partName.Contains("track"))
+                        continue;
+                    if (part.sharedMaterial == null)
+                        continue;
+                    part.sharedMaterial = new Material(part.sharedMaterial)
+                    {
+                        color = new Color(0.04f, 0.045f, 0.05f)
+                    };
+                }
+
                 GameObject deck = CreateVisual(segment.transform, PrimitiveType.Cube,
-                    new Vector3(rail.localPosition.x, -0.42f, 0.4f),
-                    new Vector3(width, 1.24f, 1.2f), DeckMaterial, Quaternion.identity);
+                    new Vector3(rail.localPosition.x, 0.04f, 0.4f),
+                    new Vector3(width, 0.28f, 1.0f), DeckMaterial, Quaternion.identity);
                 deck.name = "Ground deck";
+
+                GameObject smear = CreateVisual(segment.transform, PrimitiveType.Cube,
+                    new Vector3(rail.localPosition.x, -0.16f, 0.5f),
+                    new Vector3(width + 0.6f, 0.06f, 1.3f), DarkMaterial, Quaternion.identity);
+                smear.name = "Ink smear";
             }
         }
 
@@ -170,16 +190,16 @@ namespace RiftRail
         }
 
         private static Material DeckMaterial => deckMaterial ??= MakeMaterial(
-            "Ground deck", new Color(0.12f, 0.20f, 0.34f), new Color(0.07f, 0.13f, 0.23f));
+            "Ground deck", new Color(0.045f, 0.05f, 0.06f), new Color(0.02f, 0.02f, 0.03f));
 
         private static Material DarkMaterial => darkMaterial ??= MakeMaterial(
-            "Trap dark", new Color(0.10f, 0.13f, 0.19f), new Color(0.07f, 0.09f, 0.14f));
+            "Trap dark", new Color(0.06f, 0.065f, 0.08f), new Color(0.03f, 0.03f, 0.04f));
 
         private static Material OrangeMaterial => orangeMaterial ??= MakeMaterial(
             "Trap orange", new Color(0.95f, 0.32f, 0.16f), new Color(0.95f, 0.32f, 0.16f));
 
         private static Material SpikeMaterial => spikeMaterial ??= MakeMaterial(
-            "Trap spikes", new Color(0.72f, 0.15f, 0.12f), new Color(0.72f, 0.15f, 0.12f));
+            "Trap spikes", new Color(0.10f, 0.10f, 0.12f), new Color(0.05f, 0.05f, 0.06f));
 
         private static Material CellMaterial => cellMaterial ??= MakeMaterial(
             "Energy cell", new Color(0.45f, 1f, 0.62f), new Color(0.45f, 1f, 0.62f));
