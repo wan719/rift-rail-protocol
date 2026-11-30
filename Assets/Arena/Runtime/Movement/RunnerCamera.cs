@@ -63,6 +63,8 @@ namespace RiftRail
                 gameObject.AddComponent<RunnerBackdrop>();
             if (GetComponent<ArenaLighting>() == null)
                 gameObject.AddComponent<ArenaLighting>();
+            if (GetComponent<DartSpawner>() == null)
+                gameObject.AddComponent<DartSpawner>();
         }
 
         private void OnEnable() => Instance = this;

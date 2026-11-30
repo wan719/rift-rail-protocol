@@ -199,6 +199,26 @@ public class RunnerEndlessTests
     }
 
     [UnityTest]
+    public IEnumerator DartsDamageTheRunnerAndCostOneHeart()
+    {
+        Component controller = runner.GetComponent("RunnerController");
+        SetMaxHealth(controller, 3);
+        yield return Tap(Key.R);
+        yield return Tap(Key.Enter);
+        yield return Reach(10f);
+
+        Component spawner = Camera.main.GetComponent("DartSpawner");
+        Assert.That(spawner, Is.Not.Null, "The camera should own a dart spawner.");
+        MethodInfo spawnAt = spawner.GetType().GetMethod("SpawnAt");
+        Assert.That(spawnAt, Is.Not.Null);
+        spawnAt.Invoke(spawner, new object[] { runner.position.y });
+
+        yield return WaitFor(() => CombatValue<int>(controller, "Health") < 3 || runner.isKinematic);
+        Assert.That(runner.isKinematic, Is.False);
+        Assert.That(CombatValue<int>(controller, "Health"), Is.EqualTo(2));
+    }
+
+    [UnityTest]
     public IEnumerator BladeKillsAMobAndAddsMobScore()
     {
         Component boss = GetBoss();

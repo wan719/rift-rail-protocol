@@ -120,6 +120,12 @@ namespace RiftRail
                     RunnerEffects.Burst(point, new Color(1f, 0.55f, 0.3f), 10, 4f, 0.08f);
                     RunnerFeedback.Pickup(point);
                 }
+                else if (hit.TryGetComponent(out Dart dart))
+                {
+                    Vector3 point = hit.bounds.center;
+                    dart.TryDestroy();
+                    RunnerEffects.Burst(point, new Color(1f, 0.35f, 0.3f), 8, 3f, 0.08f);
+                }
                 else if (!bladeDamagedBoss && encounter != null && encounter.TryHit(hit, 1))
                 {
                     bladeDamagedBoss = true;

@@ -15,6 +15,7 @@ namespace RiftRail
         private static Material cellMaterial;
         private static Material coinMaterial;
         private static Material mobMaterial;
+        private static Material mobEyeMaterial;
 
         public static void AddGroundDeck(GameObject segment)
         {
@@ -107,8 +108,8 @@ namespace RiftRail
             GameObject body = CreateVisual(root.transform, PrimitiveType.Capsule, Vector3.zero,
                 new Vector3(0.5f, 0.55f, 0.5f), MobMaterial, Quaternion.identity);
             body.name = "Mob visual";
-            CreateVisual(body.transform, PrimitiveType.Sphere, new Vector3(0.14f, 0.22f, 0f),
-                new Vector3(0.13f, 0.13f, 0.13f), CoinMaterial, Quaternion.identity);
+            CreateVisual(body.transform, PrimitiveType.Sphere, new Vector3(0.16f, 0.18f, 0f),
+                new Vector3(0.10f, 0.10f, 0.10f), MobEyeMaterial, Quaternion.identity);
             mob.SetVisuals(body);
         }
 
@@ -187,7 +188,10 @@ namespace RiftRail
             "Coin", new Color(1f, 0.82f, 0.28f), new Color(1f, 0.72f, 0.24f));
 
         private static Material MobMaterial => mobMaterial ??= MakeMaterial(
-            "Mob", new Color(0.86f, 0.26f, 0.22f), new Color(1f, 0.38f, 0.28f));
+            "Mob", new Color(0.055f, 0.06f, 0.075f), new Color(0.05f, 0.05f, 0.06f));
+
+        private static Material MobEyeMaterial => mobEyeMaterial ??= MakeMaterial(
+            "Mob eye", new Color(1f, 0.16f, 0.12f), new Color(1f, 0.2f, 0.15f) * 2.4f);
 
         private static Material MakeMaterial(string name, Color color, Color emission)
         {
