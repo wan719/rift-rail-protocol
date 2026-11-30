@@ -2,7 +2,7 @@
 
 > **项目背景**：一比一复刻《忍者必须死3》的单人「竞技场」（跑分模式）。
 > 课程：《游戏开发基础》最终考核 · 第 4 题「跑酷」（课程交付见第 8 节，没有丢）
-> 引擎：Unity 6000.3.24f1 LTS（Universal 3D） · 主场景：`Assets/Scenes/RunnerEndless.unity`
+> 引擎：Unity 6000.3.24f1 LTS（Universal 3D） · 主场景：`Assets/Scenes/Arena.unity`
 
 这个工程原来是「做一个像《忍者必须死3》的跑酷关卡」，方向已经改了：现在要复刻的是《忍者必须死3》的**竞技场模式**——同一套计分公式、同一套关卡节奏、同一套操作、同一套结算。不是「受它启发的原创跑酷」，也不是「把美术换成忍者风」。
 
@@ -27,11 +27,11 @@
 ## 1. 快速开始
 
 1. 用 Unity Hub 打开本工程，编辑器版本 **6000.3.24f1**。
-2. 打开 `Assets/Scenes/RunnerEndless.unity`。
+2. 打开 `Assets/Scenes/Arena.unity`。
 3. 点击 Play，按 **Enter** 开始。
 4. 正常跑到约 170 米会遇到 Boss；168 米之后路段开始循环，目前没有关底。
 
-打包时 `RunnerEndless` 已在 Build Settings 中排在 index 0，直接 Build 即可启动到这个场景。
+打包时 `Arena` 已在 Build Settings 中排在 index 0，直接 Build 即可启动到这个场景。
 
 ### 操作
 
@@ -172,7 +172,7 @@ Boss 伤害分    = 伤害量 × 积分加成 × 2
 
 ### P0 计分内核（先做这个）
 
-- 新增 `Assets/RunnerPrototype/Scripts/ScoreRules.cs`：得分加成、距离分、忍币分、Boss 分、杀怪分集中在一处，HUD 和结算读同一份数据。
+- 新增 `Assets/Arena/Runtime/Scoring/ScoreRules.cs`：得分加成、距离分、忍币分、Boss 分、杀怪分集中在一处，HUD 和结算读同一份数据。
 - 先接距离分：`距离 × 加成 × 100`，加成默认 100%（倍率 1），保证结算能拆成四段。
 - 写一条纯计算测试，把第 2.2 节每条公式跑一遍（不依赖场景，秒级）。
 - 验收：结算面板能分别显示 距离 / 忍币 / Boss / 杀怪 四行，且与公式一致。
@@ -205,47 +205,60 @@ Boss 伤害分    = 伤害量 × 积分加成 × 2
 
 ## 6. 工程结构
 
+目录按「复刻的四个计分源 + 表现层」分，不按脚本 / 预制体 / 材质这种类型分——下一步 P0–P5 正好照这几块填。
+
 ```
 Assets/
+  Arena/                      # 复刻本体，长期生长的目录
+    Runtime/
+      Movement/               # 跑、跳、二段跳、滑铲、落绳、镜头
+        RunnerController.cs
+        RunnerCamera.cs
+      World/                  # 路段生成、陷阱、绳索
+        EndlessTrack.cs
+        GroundTrap.cs
+        GroundTrapBuilder.cs
+        RopeSpan.cs
+        LowBarrier.cs
+      Items/                  # 拾取物（P2 扩成 4 种忍币）
+        Coin.cs
+        EnergyCell.cs
+      Combat/                 # 武器与目标（P1 重写成 Boss 序列）
+        RunnerCombat.cs
+        DroneTarget.cs
+        RailBossEncounter.cs
+      Scoring/                # 计分唯一出口（P0 新建 ScoreRules / ScoreLedger）
+      Presentation/           # HUD、音效、粒子、屏幕反馈
+        RunnerHud.cs
+        RunnerScreenFlash.cs
+        RunnerFeedback.cs
+        RunnerEffects.cs
+        RunnerAudio.cs
+        RunnerBackdrop.cs
+    Content/
+      Resources/Routes/       # 9 个路段预制体，按 Routes/<名字> 加载
+      Materials/              # 角色、轨道、危险标记材质
+      Input/                  # InputSystem_Actions.inputactions
   Scenes/
-    RunnerEndless.unity        # 主场景，打包 index 0
-    RunnerPrototype.unity      # 早期短跑道测试场景
-  RunnerPrototype/
-    Scripts/
-      RunnerController.cs      # 跑跳、二段跳、滑铲、落绳、飞行、失败/重开
-      RunnerCombat.cs          # J 回旋刃、K 脉冲、电芯与金币拾取
-      ScoreRules.cs            # （P0 新增）距离/忍币/Boss/杀怪四段计分
-      EndlessTrack.cs          # 路段生成、对象池、地面/陷阱编排
-      GroundTrap.cs            # 陷阱类型与失败文案标记
-      GroundTrapBuilder.cs     # 程序化生成地面、地刺、悬刺、电芯、金币弧
-      RopeSpan.cs              # 74–94 米的可抓绳索、绳结与木柱
-      RailBossEncounter.cs     # Boss 触发、低/高扫时序、伤害、计分、飞行目标
-      RunnerHud.cs             # HUD、提示、结算、分数拆分
-      RunnerCamera.cs          # 侧视跟随、Boss/飞行取景、镜头震动/缩放
-      RunnerBackdrop.cs        # 三层视差楼块与速度线（纯观感）
-      Coin.cs                  # 金币拾取物，默认 10 分
-      EnergyCell.cs            # 电芯拾取
-      DroneTarget.cs           # 无人机的关闭逻辑
-      LowBarrier.cs            # 兼容旧低杆标记
-      RunnerFeedback.cs        # 音效/粒子/屏幕闪/震动的统一入口
-      RunnerAudio.cs           # 程序化 BGM 与音效
-      RunnerEffects.cs         # 命中粒子
-      RunnerScreenFlash.cs     # 全屏颜色脉冲
-    Resources/EndlessTrack/    # 6 种实际使用的路段预制体（目录内保留 9 个原型）
-  Tests/PlayMode/
-    RunnerEndlessTests.cs      # 15 项 PlayMode 测试
+    Arena.unity               # 主场景，打包 index 0
+    Prototype.unity           # 早期短跑道测试场景
+  Tests/
+    PlayMode/
+      RunnerEndlessTests.cs   # 15 项 PlayMode 测试
+    EditMode/                 # （P0 新建）纯计分公式测试
+  Settings/                   # URP 管线与渲染器设置
 ```
 
 ### 关键参数在哪里调
 
-- 跑速 / 跳跃 / 二段跳 / 重力 / 滑铲时长：`RunnerController` 的 Movement 面板。
-- 计分公式与得分加成：`ScoreRules`（P0 之后唯一的计分出口）。
-- Boss 触发距离、进场时长、预警、横扫、弱点窗口、限时：`RailBossEncounter` 顶部常量。
-- 路段长度、前后保留距离、对象池上限、开场编排：`EndlessTrack`。
-- 陷阱尺寸、位置、失败文案、金币弧高度：`GroundTrapBuilder`。
+- 跑速 / 跳跃 / 二段跳 / 重力 / 滑铲时长：`Arena/Runtime/Movement/RunnerController` 的 Movement 面板。
+- 计分公式与得分加成：`Arena/Runtime/Scoring/ScoreRules`（P0 之后唯一的计分出口）。
+- Boss 触发距离、进场时长、预警、横扫、弱点窗口、限时：`Arena/Runtime/Combat/RailBossEncounter` 顶部常量。
+- 路段长度、前后保留距离、对象池上限、开场编排：`Arena/Runtime/World/EndlessTrack`。
+- 陷阱尺寸、位置、失败文案、金币弧高度：`Arena/Runtime/World/GroundTrapBuilder`。
 - 绳索起止、表面高度：`EndlessTrack.CreateRopes()` 与 `RopeSpan` 的 `surfaceY`。
-- 武器冷却、射程、脉冲范围：`RunnerCombat` 顶部常量。
-- 镜头 look-ahead、Boss/飞行取景、震动：`RunnerCamera` 的 Inspector 字段。
+- 武器冷却、射程、脉冲范围：`Arena/Runtime/Combat/RunnerCombat` 顶部常量。
+- 镜头 look-ahead、Boss/飞行取景、震动：`Arena/Runtime/Movement/RunnerCamera` 的 Inspector 字段。
 
 > 这些参数都保留了 `[SerializeField]` 或具名常量，答辩时可以现场改一个值证明「参数可调」。
 

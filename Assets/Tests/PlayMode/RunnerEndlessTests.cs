@@ -26,8 +26,8 @@ public class RunnerEndlessTests
     public IEnumerator LoadEndlessScene()
     {
         formerTimeScale = Time.timeScale;
-        Assert.That(Application.CanStreamedLevelBeLoaded("RunnerEndless"), Is.True,
-            "Add RunnerEndless to the build scene list.");
+        Assert.That(Application.CanStreamedLevelBeLoaded("Arena"), Is.True,
+            "Add Arena to the build scene list.");
         hadBest = PlayerPrefs.HasKey(BestKey);
         formerBest = PlayerPrefs.GetInt(BestKey);
         PlayerPrefs.DeleteKey(BestKey);
@@ -37,7 +37,7 @@ public class RunnerEndlessTests
         InputSystem.settings.editorInputBehaviorInPlayMode =
             InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
         keyboard = InputSystem.AddDevice<Keyboard>();
-        yield return SceneManager.LoadSceneAsync("RunnerEndless");
+        yield return SceneManager.LoadSceneAsync("Arena");
         FindSceneObjects();
         yield return WaitFor(() => segments.childCount > 0);
         Time.timeScale = 2f;
@@ -376,7 +376,7 @@ public class RunnerEndlessTests
 
         yield return Tap(Key.R);
         AssertReady();
-        yield return SceneManager.LoadSceneAsync("RunnerEndless");
+        yield return SceneManager.LoadSceneAsync("Arena");
         FindSceneObjects();
         yield return WaitFor(() => segments.childCount > 0);
         AssertReady();

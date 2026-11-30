@@ -57,7 +57,7 @@ namespace RiftRail
             var prefabs = new GameObject[BasePrefabNames.Length];
             for (int kind = 0; kind < BasePrefabNames.Length; kind++)
             {
-                prefabs[kind] = Resources.Load<GameObject>($"EndlessTrack/{BasePrefabNames[kind]}");
+                prefabs[kind] = Resources.Load<GameObject>($"Routes/{BasePrefabNames[kind]}");
                 if (prefabs[kind] == null)
                 {
                     Debug.LogError($"Missing endless track prefab: {BasePrefabNames[kind]}.", this);
