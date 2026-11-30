@@ -14,6 +14,7 @@ namespace RiftRail
         private static Material spikeMaterial;
         private static Material cellMaterial;
         private static Material coinMaterial;
+        private static Material mobMaterial;
 
         public static void AddGroundDeck(GameObject segment)
         {
@@ -90,6 +91,27 @@ namespace RiftRail
             }
         }
 
+        public static void AddMobs(GameObject segment)
+        {
+            var root = new GameObject("Mob");
+            root.layer = 9;
+            root.transform.SetParent(segment.transform, false);
+            root.transform.localPosition = new Vector3(10f, 0.62f, 0f);
+
+            var collider = root.AddComponent<CapsuleCollider>();
+            collider.isTrigger = true;
+            collider.radius = 0.3f;
+            collider.height = 1.1f;
+
+            var mob = root.AddComponent<Mob>();
+            GameObject body = CreateVisual(root.transform, PrimitiveType.Capsule, Vector3.zero,
+                new Vector3(0.5f, 0.55f, 0.5f), MobMaterial, Quaternion.identity);
+            body.name = "Mob visual";
+            CreateVisual(body.transform, PrimitiveType.Sphere, new Vector3(0.14f, 0.22f, 0f),
+                new Vector3(0.13f, 0.13f, 0.13f), CoinMaterial, Quaternion.identity);
+            mob.SetVisuals(body);
+        }
+
         public static void AddCoinArc(GameObject segment)
         {
             for (int i = 0; i < 8; i++)
@@ -163,6 +185,9 @@ namespace RiftRail
 
         private static Material CoinMaterial => coinMaterial ??= MakeMaterial(
             "Coin", new Color(1f, 0.82f, 0.28f), new Color(1f, 0.72f, 0.24f));
+
+        private static Material MobMaterial => mobMaterial ??= MakeMaterial(
+            "Mob", new Color(0.86f, 0.26f, 0.22f), new Color(1f, 0.38f, 0.28f));
 
         private static Material MakeMaterial(string name, Color color, Color emission)
         {

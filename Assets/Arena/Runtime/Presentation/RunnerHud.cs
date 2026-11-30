@@ -365,6 +365,8 @@ namespace RiftRail
                 return;
 
             string coins = pickupScore > 0 ? $"   忍币 {pickupScore:N0}" : string.Empty;
+            if (encounter.MobScore > 0)
+                coins += $"   杀怪 {encounter.MobScore:N0}";
             breakdownLabel.text =
                 $"竞技场 {encounter.ArenaScore:N0}   距离 {distanceScore:N0}{coins}\n" +
                 $"自创段   伤害 {encounter.DamageScore}   换血 {encounter.HealthScore}   击破 {encounter.KillScore}   时间 {encounter.TimeScore}   飞行 {encounter.FlightScore}";

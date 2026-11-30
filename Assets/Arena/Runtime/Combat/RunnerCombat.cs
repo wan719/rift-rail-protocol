@@ -113,6 +113,13 @@ namespace RiftRail
                     target.DisableTarget();
                     RunnerEffects.Burst(point, new Color(0.25f, 0.88f, 1f), 10, 4f, 0.08f);
                 }
+                else if (hit.TryGetComponent(out Mob mob) && mob.TryKill())
+                {
+                    Vector3 point = hit.bounds.center;
+                    encounter?.AddMobKill(MobKind.Small);
+                    RunnerEffects.Burst(point, new Color(1f, 0.55f, 0.3f), 10, 4f, 0.08f);
+                    RunnerFeedback.Pickup(point);
+                }
                 else if (!bladeDamagedBoss && encounter != null && encounter.TryHit(hit, 1))
                 {
                     bladeDamagedBoss = true;
@@ -166,6 +173,12 @@ namespace RiftRail
                     Vector3 point = droneHits[i].bounds.center;
                     target.DisableTarget();
                     RunnerEffects.Burst(point, new Color(0.55f, 1f, 0.62f), 10, 4f, 0.08f);
+                }
+                else if (droneHits[i].TryGetComponent(out Mob mob) && mob.TryKill())
+                {
+                    Vector3 point = droneHits[i].bounds.center;
+                    encounter?.AddMobKill(MobKind.Small);
+                    RunnerEffects.Burst(point, new Color(1f, 0.55f, 0.3f), 10, 4f, 0.08f);
                 }
                 else if (encounter != null && encounter.TryHit(droneHits[i], 2))
                 {

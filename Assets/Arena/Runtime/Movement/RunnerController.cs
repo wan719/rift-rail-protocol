@@ -281,7 +281,7 @@ namespace RiftRail
                 body.linearVelocity = fall;
             }
 
-            if (Time.time <= ropeCatchRequestedUntil && TryGrabRope())
+            if (TryGrabRope())
                 return;
 
             bool grounded = TryGetSupport(out _);
@@ -393,7 +393,8 @@ namespace RiftRail
 
         private bool TryGrabRope()
         {
-            if (Time.time > ropeCatchArmedUntil)
+            // 照 NMD3 的读法：跳到绳面高度就自动吸附，不再要求「先 S 再 W」。
+            if (Time.time < ropeCooldownUntil)
                 return false;
 
             float footY = body.position.y - capsule.height * 0.5f;
@@ -461,6 +462,7 @@ namespace RiftRail
 
         private void LeaveRope(float verticalSpeed)
         {
+            ropeCooldownUntil = Time.time + 0.4f;
             rope = null;
             body.linearVelocity = new Vector3(runSpeed, verticalSpeed, 0f);
             airJumpsUsed = 0;

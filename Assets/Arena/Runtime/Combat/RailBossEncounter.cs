@@ -94,6 +94,7 @@ namespace RiftRail
         public int FlightScore { get; private set; }
         public int PickupScore { get; private set; }
         public int HealthScore { get; private set; }
+        public int MobScore { get; private set; }
 
         public int BossMaxHealth => bossMaxHealth;
 
@@ -107,9 +108,17 @@ namespace RiftRail
         public long CourseScore => DamageScore + HealthScore + KillScore + TimeScore + FlightScore;
 
         /// <summary>竞技场分 = 距离 + 忍币。Boss 段和杀怪段在 P1 / P2 接进来。</summary>
-        public long ArenaScore => DistanceScore + PickupScore;
+        public long ArenaScore => DistanceScore + PickupScore + MobScore;
 
         public long Score => ArenaScore + CourseScore;
+
+        /// <summary>打死一只小妖，按原作杀怪公式记分。</summary>
+        public void AddMobKill(MobKind kind)
+        {
+            long gained = Rules.MobScore(kind);
+            if (gained > 0)
+                MobScore += (int)gained;
+        }
 
         /// <summary>吃到忍币，按原作忍币公式记分。</summary>
         public void AddCoin(CoinKind kind, int count = 1)
@@ -146,7 +155,7 @@ namespace RiftRail
                 introElapsed = IntroDuration;
                 Round = 0;
                 BossHealth = 0;
-                DamageScore = KillScore = TimeScore = FlightScore = PickupScore = HealthScore = 0;
+                DamageScore = KillScore = TimeScore = FlightScore = PickupScore = HealthScore = MobScore = 0;
                 damageDealt = 0;
                 announcedRound = -1;
                 sweepAnnounced = false;

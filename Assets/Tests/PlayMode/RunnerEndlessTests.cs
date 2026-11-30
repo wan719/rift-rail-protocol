@@ -175,24 +175,18 @@ public class RunnerEndlessTests
     }
 
     [UnityTest]
-    public IEnumerator RopeNeedsDownThenUpAndCarriesRunnerOverSpikes()
+    public IEnumerator RopeCatchesTheRunnerMidAirAndCarriesItOverSpikes()
     {
         Component controller = runner.GetComponent("RunnerController");
         yield return StartAt(72f);
         yield return Reach(76f);
         yield return Tap(Key.Space);
-        yield return WaitFor(() => runner.position.y > 2.1f);
 
-        // As in NMD3, jumping + up must not grab the rope on its own.
-        yield return Tap(Key.W);
-        Assert.That(CombatValue<bool>(controller, "IsOnRope"), Is.False,
-            "W alone should not attach the runner to the rope.");
-
-        // Down fast-falls; the up press in the same input update catches it.
-        yield return TapDownThenUp();
+        // As in NMD3, jumping into the cable attaches it; no extra key needed.
         yield return WaitFor(() => CombatValue<bool>(controller, "IsOnRope") || runner.isKinematic);
         Assert.That(runner.isKinematic, Is.False, "The rope grab should not stop the run.");
-        Assert.That(CombatValue<bool>(controller, "IsOnRope"), Is.True);
+        Assert.That(CombatValue<bool>(controller, "IsOnRope"), Is.True,
+            "Jumping into the rope should attach automatically.");
         Assert.That(runner.position.y, Is.GreaterThan(2.2f));
 
         yield return Reach(84.5f);
@@ -202,6 +196,18 @@ public class RunnerEndlessTests
         yield return WaitFor(() => !CombatValue<bool>(controller, "IsOnRope"));
         yield return Reach(94f);
         Assert.That(runner.isKinematic, Is.False, "Dropping from the rope should land on the ground.");
+    }
+
+    [UnityTest]
+    public IEnumerator BladeKillsAMobAndAddsMobScore()
+    {
+        Component boss = GetBoss();
+        yield return StartAt(121f);
+        yield return Reach(123f);
+        yield return Tap(Key.J);
+        yield return WaitFor(() => CombatValue<int>(boss, "MobScore") > 0 || runner.isKinematic);
+        Assert.That(runner.isKinematic, Is.False, "The mob should not stop the run.");
+        Assert.That(CombatValue<int>(boss, "MobScore"), Is.GreaterThanOrEqualTo(200));
     }
 
     [UnityTest]

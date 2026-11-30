@@ -110,6 +110,7 @@ namespace RiftRail
                 case CoinLine:
                     GroundTrapBuilder.AddEnergyCells(instance);
                     GroundTrapBuilder.AddCoinArc(instance);
+                    GroundTrapBuilder.AddMobs(instance);
                     break;
             }
 
