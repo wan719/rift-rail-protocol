@@ -36,10 +36,12 @@ namespace RiftRail
 
         [Header("Boss sequence")]
         [SerializeField, Min(0f)] private float firstBossX = 170f;
-        [SerializeField, Min(1)] private int bossCount = 3;
+        [SerializeField, Min(1)] private int bossCount = 9;
         [SerializeField, Min(0f)] private float bossGap = 90f;
         [Tooltip("每场 Boss 的血格数；不足时用最后一档。")]
-        [SerializeField] private int[] bossBars = { 3, 4, 5 };
+        [SerializeField] private int[] bossBars = { 3, 4, 5, 5, 6, 6, 7, 7, 8 };
+        [Tooltip("每场 Boss 的招式序列：L = 低扫（跳），H = 高扫（滑）。不足时用最后一档。")]
+        [SerializeField] private string[] bossPatterns = { "LHL", "LLH", "HLH", "LHH", "HLH", "LLH", "HLH", "LHL", "HHH" };
 
         private readonly List<GameObject> pickups = new();
         private int damageDealt;
@@ -54,11 +56,15 @@ namespace RiftRail
         public int BossHealth { get; private set; }
         public int Round { get; private set; }
         public bool WeakPointOpen => State == EncounterState.Boss && weakPoint.enabled;
-        public bool AttacksLow => Round % 2 == 0;
+        public bool AttacksLow => Pattern[Mathf.Clamp(Round, 0, Pattern.Length - 1)] != 'H';
         public int BossIndex => bossIndex;
         public float NextBossX => nextBossX;
         public int BossCount => bossCount;
         public bool HasNextBoss => bossIndex + 1 < bossCount;
+        private string Pattern => bossPatterns != null && bossPatterns.Length > 0
+            ? bossPatterns[Mathf.Clamp(bossIndex, 0, bossPatterns.Length - 1)]
+            : "LHL";
+
         public int BossMaxBars => Mathf.Max(1,
             bossBars != null && bossBars.Length > 0
                 ? bossBars[Mathf.Clamp(bossIndex, 0, bossBars.Length - 1)]

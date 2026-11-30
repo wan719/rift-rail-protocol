@@ -41,6 +41,7 @@ public class RunnerEndlessTests
         FindSceneObjects();
         // 老测试都按「一局一个 Boss」写，这里统一压成 1；序列测试再自己调回 3。
         SetBossCount(GetBoss(), 1);
+        SetMaxHealth(runner.GetComponent("RunnerController"), 1);
         yield return WaitFor(() => segments.childCount > 0);
         Time.timeScale = 2f;
     }
@@ -430,6 +431,31 @@ public class RunnerEndlessTests
     }
 
     [UnityTest]
+    public IEnumerator ThreeHitsEndTheRunAndInvulnerabilityBlocksRapidHits()
+    {
+        Component controller = runner.GetComponent("RunnerController");
+        SetMaxHealth(controller, 3);
+        yield return Tap(Key.R);
+        yield return Tap(Key.Enter);
+        yield return Reach(5f);
+
+        Hit(controller);
+        Assert.That(CombatValue<int>(controller, "Health"), Is.EqualTo(2));
+        Hit(controller);
+        Assert.That(CombatValue<int>(controller, "Health"), Is.EqualTo(2), "The hit inside the window should be ignored.");
+        Assert.That(runner.isKinematic, Is.False);
+
+        yield return WaitFor(() => !CombatValue<bool>(controller, "IsInvulnerable"));
+        Hit(controller);
+        Assert.That(CombatValue<int>(controller, "Health"), Is.EqualTo(1));
+
+        yield return WaitFor(() => !CombatValue<bool>(controller, "IsInvulnerable"));
+        Hit(controller);
+        Assert.That(CombatValue<int>(controller, "Health"), Is.Zero);
+        Assert.That(runner.isKinematic, Is.True);
+    }
+
+    [UnityTest]
     public IEnumerator BossSequenceQueuesASecondBossAfterTheFlight()
     {
         Component boss = GetBoss();
@@ -532,6 +558,20 @@ public class RunnerEndlessTests
         SetSeed(track, 42);
         yield return Tap(Key.R);
         yield return StartAt(x);
+    }
+
+    private static void SetMaxHealth(Component controller, int health)
+    {
+        FieldInfo field = controller.GetType().GetField("maxHealth", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.That(field, Is.Not.Null);
+        field.SetValue(controller, health);
+    }
+
+    private static void Hit(Component controller)
+    {
+        MethodInfo method = controller.GetType().GetMethod("TakeHit");
+        Assert.That(method, Is.Not.Null);
+        method.Invoke(controller, new object[] { "测试受击" });
     }
 
     private static void SetFloat(Component component, string fieldName, float value)

@@ -24,6 +24,8 @@ namespace RiftRail
         [SerializeField] private RectTransform healthFill;
 
         private Text breakdownLabel;
+        private Text healthLabel;
+        private int shownHealth = -1;
         private TitleScreen titleScreen;
         private TitleScreen editorPreview;
         private GameObject[] hudElements;
@@ -65,6 +67,19 @@ namespace RiftRail
             foreach (Transform child in transform)
                 elements.Add(child.gameObject);
             hudElements = elements.ToArray();
+
+            if (distanceLabel != null && healthLabel == null)
+            {
+                GameObject healthClone = Instantiate(distanceLabel.gameObject, distanceLabel.transform.parent);
+                healthClone.name = "Health";
+                healthLabel = healthClone.GetComponent<Text>();
+                var healthRect = (RectTransform)healthClone.transform;
+                var distanceRect = (RectTransform)distanceLabel.transform;
+                healthRect.anchoredPosition = distanceRect.anchoredPosition + new Vector2(0f, -26f);
+                healthLabel.fontSize = 16;
+                healthLabel.color = new Color(1f, 0.45f, 0.38f);
+                healthLabel.raycastTarget = false;
+            }
 
             var canvas = GetComponentInParent<Canvas>();
             if (canvas != null)
@@ -216,6 +231,20 @@ namespace RiftRail
             {
                 shownDistance = distance;
                 distanceLabel.text = $"距离   {distance:000} 米";
+            }
+
+            if (healthLabel != null)
+            {
+                int health = runner.Health;
+                if (health != shownHealth)
+                {
+                    shownHealth = health;
+                    int max = Mathf.Max(1, runner.MaxHealth);
+                    var pips = new System.Text.StringBuilder("生命   ");
+                    for (int i = 0; i < max; i++)
+                        pips.Append(i < health ? "●" : "○").Append(' ');
+                    healthLabel.text = pips.ToString().TrimEnd();
+                }
             }
 
             var phase = runner.Phase;

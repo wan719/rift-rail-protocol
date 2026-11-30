@@ -19,6 +19,10 @@ namespace RiftRail
         [SerializeField, Min(1f)] private float slideSpeedMultiplier = 1.18f;
         [SerializeField, Range(0.3f, 0.9f)] private float slideHeight = 0.8f;
 
+        [Header("Health")]
+        [SerializeField, Min(1)] private int maxHealth = 3;
+        [SerializeField, Min(0f)] private float hitInvulnerability = 1.1f;
+
         [Header("Scene references")]
         [SerializeField] private InputActionAsset inputActions;
         [SerializeField] private Transform visuals;
@@ -58,6 +62,7 @@ namespace RiftRail
         private bool dropFromRopeRequested;
         private bool jumpFromRopeRequested;
         private float ropeCooldownUntil;
+        private float invulnerableUntil;
 
         public event Action<RunPhase> PhaseChanged;
 
@@ -71,6 +76,9 @@ namespace RiftRail
         public float TrackX => body.position.x;
         public int Distance => Mathf.Max(0, Mathf.FloorToInt(TrackX - startPosition.x));
         public int AirJumpsRemaining => Mathf.Max(0, maxAirJumps - airJumpsUsed);
+        public int Health { get; private set; }
+        public int MaxHealth => maxHealth;
+        public bool IsInvulnerable => Time.time < invulnerableUntil;
 
         private void Awake()
         {
@@ -215,6 +223,8 @@ namespace RiftRail
             airJumpDeadline = float.NegativeInfinity;
             airFlipRemaining = 0f;
             Failure = string.Empty;
+            Health = maxHealth;
+            invulnerableUntil = 0f;
             runCycle = 0f;
             landingSquash = 0f;
             visuals.localScale = visualBaseScale;
@@ -315,10 +325,26 @@ namespace RiftRail
             body.AddForce(Vector3.down * railGravity, ForceMode.Acceleration);
         }
 
-        public void FailBossAttack()
+        public void FailBossAttack() => TakeHit("被轨道守卫击中");
+
+        /// <summary>
+        /// 受击：扣一格生命，进入短暂无敌；生命耗尽才结束本局。
+        /// 陷阱、低杆、Boss 横扫都走这里，取代原来的一碰就死。
+        /// </summary>
+        public void TakeHit(string reason)
         {
-            if (Phase == RunPhase.Running && !IsFlying)
-                EndRun(RunPhase.Failed, "被轨道守卫击中");
+            if (Phase != RunPhase.Running || IsFlying || Time.time < invulnerableUntil)
+                return;
+
+            Health = Mathf.Max(0, Health - 1);
+            RunnerFeedback.Hit(transform.position, false);
+            if (Health == 0)
+            {
+                EndRun(RunPhase.Failed, reason);
+                return;
+            }
+
+            invulnerableUntil = Time.time + hitInvulnerability;
         }
 
         public void BeginFlight(float duration)
@@ -564,7 +590,7 @@ namespace RiftRail
                 if (trap.SlidePasses && sliding)
                     return;
 
-                EndRun(RunPhase.Failed, trap.Failure);
+                TakeHit(trap.Failure);
                 return;
             }
 
@@ -574,12 +600,11 @@ namespace RiftRail
                 if (sliding)
                     return;
 
-                EndRun(RunPhase.Failed, "撞上低杆");
+                TakeHit("撞上低杆");
                 return;
             }
 
-            EndRun(RunPhase.Failed, other.TryGetComponent<DroneTarget>(out _)
-                ? "撞上无人机" : "撞上障碍");
+            TakeHit(other.TryGetComponent<DroneTarget>(out _) ? "撞上无人机" : "撞上障碍");
         }
 
         private void OnTriggerStay(Collider other)
@@ -593,12 +618,12 @@ namespace RiftRail
             GroundTrap trap = other.GetComponentInParent<GroundTrap>();
             if (trap != null && trap.SlidePasses)
             {
-                EndRun(RunPhase.Failed, trap.Failure);
+                TakeHit(trap.Failure);
                 return;
             }
 
             if (other.GetComponentInParent<LowBarrier>() != null)
-                EndRun(RunPhase.Failed, "撞上低杆");
+                TakeHit("撞上低杆");
         }
 
         private void EndRun(RunPhase phase, string reason)
