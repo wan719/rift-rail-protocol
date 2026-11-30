@@ -21,7 +21,7 @@ namespace RiftRail
         private Text hintLabel;
         private float blink;
 
-        public static TitleScreen Create(Canvas canvas, Font font)
+        public static TitleScreen Create(Canvas canvas, Font font, bool opaque = false)
         {
             var root = new GameObject("Title Screen", typeof(RectTransform));
             root.layer = canvas.gameObject.layer;
@@ -38,7 +38,7 @@ namespace RiftRail
             group.interactable = false;
 
             var screen = root.AddComponent<TitleScreen>();
-            screen.Build(font);
+            screen.Build(font, opaque);
             return screen;
         }
 
@@ -66,13 +66,17 @@ namespace RiftRail
             hintLabel.color = color;
         }
 
-        private void Build(Font font)
+        private void Build(Font font, bool opaque)
         {
             if (font == null)
                 font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
-            MakeStretch("Backdrop", transform, new Color(0.02f, 0.026f, 0.034f, 0.42f));
-            MakeLeftShade();
+            // 编辑器预览用不透明底：把场景里存的旧 UI 盖住，看到的就是开始界面本身。
+            MakeStretch("Backdrop", transform, opaque
+                ? new Color(0.016f, 0.021f, 0.030f, 1f)
+                : new Color(0.02f, 0.026f, 0.034f, 0.42f));
+            if (!opaque)
+                MakeLeftShade();
 
             MakeText("Kicker", "单人竞技场", font, 30, new Color(0.88f, 0.95f, 0.98f),
                 LeftMargin, 252f, 360f, FontStyle.Normal);

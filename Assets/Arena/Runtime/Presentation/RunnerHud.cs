@@ -3,6 +3,7 @@ using UnityEngine.UI;
 
 namespace RiftRail
 {
+    [ExecuteAlways]
     public sealed class RunnerHud : MonoBehaviour
     {
         [SerializeField] private RunnerController runner;
@@ -24,6 +25,7 @@ namespace RiftRail
 
         private Text breakdownLabel;
         private TitleScreen titleScreen;
+        private TitleScreen editorPreview;
         private GameObject[] hudElements;
         private bool hudVisible = true;
         private static Font chineseFont;
@@ -35,6 +37,12 @@ namespace RiftRail
 
         private void Awake()
         {
+            if (!Application.isPlaying)
+            {
+                BuildEditorPreview();
+                return;
+            }
+
             ApplyChineseFont();
             RunnerScreenFlash.Create(GetComponentInParent<Canvas>());
             if (detailLabel == null)
@@ -120,6 +128,12 @@ namespace RiftRail
             combatLabel.text = $"J  回旋刃 {blade}    /    K  脉冲 {pulse}";
         }
 
+        private void OnEnable()
+        {
+            if (Application.isPlaying)
+                ClearEditorPreview();
+        }
+
         private void UpdateEncounter()
         {
             if (encounter == null)
@@ -192,6 +206,9 @@ namespace RiftRail
 
         private void LateUpdate()
         {
+            if (!Application.isPlaying)
+                return;
+
             UpdateCombat();
             UpdateEncounter();
             int distance = runner.Distance;
@@ -246,6 +263,47 @@ namespace RiftRail
 
             UpdateBreakdown(phase, distance);
         }
+
+        /// <summary>
+        /// 编辑器里也显示开始界面：不透明底板 + 同样的排版，对象标 DontSave，不写进场景。
+        /// 进 Play 时由 Update 清掉，交给运行时那份。
+        /// </summary>
+        private void BuildEditorPreview()
+        {
+            if (editorPreview != null)
+                return;
+
+            var canvas = GetComponentInParent<Canvas>();
+            if (canvas == null)
+                return;
+
+            Text sample = GetComponentInChildren<Text>(true);
+            editorPreview = TitleScreen.Create(canvas, sample != null ? sample.font : null, true);
+            editorPreview.name = "Title Screen Preview";
+            MarkTransient(editorPreview.gameObject);
+            editorPreview.SetBest(PlayerPrefs.GetInt("RiftRail.Endless.BestDistance"));
+        }
+
+        private void ClearEditorPreview()
+        {
+            if (editorPreview == null)
+                return;
+
+            if (Application.isPlaying)
+                Destroy(editorPreview.gameObject);
+            else
+                DestroyImmediate(editorPreview.gameObject);
+            editorPreview = null;
+        }
+
+        private static void MarkTransient(GameObject root)
+        {
+            root.hideFlags = HideFlags.DontSave;
+            foreach (Transform child in root.transform)
+                MarkTransient(child.gameObject);
+        }
+
+        private void OnDestroy() => ClearEditorPreview();
 
         private void SetHudVisible(bool visible)
         {
