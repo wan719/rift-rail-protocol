@@ -31,15 +31,17 @@ namespace RiftRail
         private void Build()
         {
             Part("Body", PrimitiveType.Capsule, new Vector3(0.55f, 0f, 0f),
-                new Vector3(1.15f, 0.75f, 1.0f), Ink, Quaternion.Euler(0f, 0f, 90f));
+                new Vector3(1.05f, 0.95f, 0.95f), Ink, Quaternion.Euler(0f, 0f, 90f));
+            Part("Neck", PrimitiveType.Capsule, new Vector3(-0.75f, 0.18f, 0f),
+                new Vector3(0.55f, 0.55f, 0.55f), Ink, Quaternion.Euler(0f, 0f, 62f));
             Part("Chest", PrimitiveType.Sphere, new Vector3(-0.45f, 0.12f, 0f),
                 new Vector3(0.95f, 0.9f, 0.9f), Ink, Quaternion.identity);
-            Part("Head", PrimitiveType.Sphere, new Vector3(-1.15f, 0.24f, 0f),
-                new Vector3(0.62f, 0.56f, 0.56f), Ink, Quaternion.identity);
-            Part("Snout", PrimitiveType.Cube, new Vector3(-1.5f, 0.18f, 0f),
-                new Vector3(0.5f, 0.22f, 0.34f), Ink, Quaternion.Euler(0f, 0f, -8f));
-            Part("Jaw", PrimitiveType.Cube, new Vector3(-1.42f, 0.02f, 0f),
-                new Vector3(0.42f, 0.10f, 0.30f), InkSoft, Quaternion.Euler(0f, 0f, 6f));
+            Part("Head", PrimitiveType.Sphere, new Vector3(-1.25f, 0.40f, 0f),
+                new Vector3(0.68f, 0.58f, 0.58f), Ink, Quaternion.identity);
+            Part("Snout", PrimitiveType.Cube, new Vector3(-1.62f, 0.34f, 0f),
+                new Vector3(0.55f, 0.24f, 0.36f), Ink, Quaternion.Euler(0f, 0f, -10f));
+            Part("Jaw", PrimitiveType.Cube, new Vector3(-1.55f, 0.16f, 0f),
+                new Vector3(0.46f, 0.10f, 0.32f), InkSoft, Quaternion.Euler(0f, 0f, 8f));
 
             Part("Eye L", PrimitiveType.Sphere, new Vector3(-1.28f, 0.32f, 0.20f),
                 new Vector3(0.10f, 0.08f, 0.08f), Eye, Quaternion.identity);
@@ -51,15 +53,19 @@ namespace RiftRail
             Part("Horn R", PrimitiveType.Cube, new Vector3(-0.98f, 0.55f, -0.16f),
                 new Vector3(0.42f, 0.08f, 0.08f), InkSoft, Quaternion.Euler(0f, 0f, 38f));
 
-            Part("Wing L", PrimitiveType.Cube, new Vector3(0.4f, 0.55f, 0.55f),
-                new Vector3(1.5f, 0.9f, 0.05f), InkSoft, Quaternion.Euler(-28f, 0f, 14f));
-            Part("Wing R", PrimitiveType.Cube, new Vector3(0.4f, 0.55f, -0.55f),
-                new Vector3(1.5f, 0.9f, 0.05f), InkSoft, Quaternion.Euler(28f, 0f, 14f));
+            Part("Wing L", PrimitiveType.Cube, new Vector3(0.25f, 0.55f, 0.62f),
+                new Vector3(1.35f, 0.85f, 0.05f), InkSoft, Quaternion.Euler(-42f, 0f, 16f));
+            Part("Wing R", PrimitiveType.Cube, new Vector3(0.25f, 0.55f, -0.62f),
+                new Vector3(1.35f, 0.85f, 0.05f), InkSoft, Quaternion.Euler(42f, 0f, 16f));
+            Part("Wing tip L", PrimitiveType.Cube, new Vector3(0.85f, 0.78f, 0.95f),
+                new Vector3(0.55f, 0.30f, 0.05f), InkSoft, Quaternion.Euler(-52f, 0f, 38f));
+            Part("Wing tip R", PrimitiveType.Cube, new Vector3(0.85f, 0.78f, -0.95f),
+                new Vector3(0.55f, 0.30f, 0.05f), InkSoft, Quaternion.Euler(52f, 0f, 38f));
 
-            Part("Tail", PrimitiveType.Capsule, new Vector3(1.9f, -0.12f, 0f),
-                new Vector3(0.55f, 1.0f, 0.5f), Ink, Quaternion.Euler(0f, 0f, 120f));
-            Part("Tail tip", PrimitiveType.Cube, new Vector3(2.75f, -0.34f, 0f),
-                new Vector3(0.7f, 0.12f, 0.16f), InkSoft, Quaternion.Euler(0f, 0f, -22f));
+            Part("Tail", PrimitiveType.Capsule, new Vector3(2.0f, -0.18f, 0f),
+                new Vector3(0.5f, 1.3f, 0.45f), Ink, Quaternion.Euler(0f, 0f, 110f));
+            Part("Tail tip", PrimitiveType.Cube, new Vector3(3.15f, -0.5f, 0f),
+                new Vector3(0.9f, 0.12f, 0.14f), InkSoft, Quaternion.Euler(0f, 0f, -28f));
         }
 
         private void Part(string name, PrimitiveType type, Vector3 position, Vector3 scale,

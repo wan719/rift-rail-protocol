@@ -132,6 +132,37 @@ namespace RiftRail
             RunnerFeedback.StartRun();
         }
 
+        /// <summary>调试用：带 -autostart 启动编辑器时自动开跑，方便截图；不影响正常游玩。</summary>
+        public void ForceStart() => StartRun(default);
+
+        private void Start()
+        {
+            if (Application.isBatchMode)
+                return;
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-autostart") < 0)
+                return;
+            StartCoroutine(AutoStartRoutine());
+        }
+
+        private System.Collections.IEnumerator AutoStartRoutine()
+        {
+            yield return new WaitForSeconds(0.8f);
+            ForceStart();
+
+            // -startat <世界 X>：截图/验收时直接跳到指定位置，比如 Boss 面前。
+            string[] args = System.Environment.GetCommandLineArgs();
+            int index = System.Array.IndexOf(args, "-startat");
+            if (index >= 0 && index + 1 < args.Length && float.TryParse(args[index + 1], out float startX))
+            {
+                // 分段前移，让路段生成器跟得上；一次跳 160 米会直接掉出已生成范围。
+                while (body.position.x < startX)
+                {
+                    body.position = new Vector3(Mathf.Min(startX, body.position.x + 12f), body.position.y, 0f);
+                    yield return null;
+                }
+            }
+        }
+
         private void QueueJump(InputAction.CallbackContext _)
         {
             if (Phase != RunPhase.Running || IsFlying)

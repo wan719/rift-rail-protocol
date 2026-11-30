@@ -146,20 +146,18 @@ namespace RiftRail
             {
                 for (int i = 0; i < perLayer; i++)
                 {
-                    var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    go.name = $"Ink mountain {layer}-{i}";
-                    Object.Destroy(go.GetComponent<Collider>());
-                    go.transform.SetParent(transform, false);
-
-                    float width = 5f + Random.Range(0f, 5f);
-                    float height = heights[layer] * (0.6f + Random.Range(0f, 0.5f));
+                    float width = 8f + Random.Range(0f, 8f);
+                    float height = heights[layer] * (0.8f + Random.Range(0f, 0.6f));
                     float x = -18f + i * (36f / (perLayer - 1)) + Random.Range(-2f, 2f);
-                    go.transform.localPosition = new Vector3(x, -8.6f + height * 0.5f, depths[layer] + 6f);
-                    go.transform.localScale = new Vector3(width, height, 0.4f);
-                    go.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(-6f, 6f));
 
-                    var renderer = go.GetComponent<Renderer>();
-                    renderer.sharedMaterial = new Material(mountainMaterial) { color = colors[layer] };
+                    var go = new GameObject($"Ink peak {layer}-{i}");
+                    go.transform.SetParent(transform, false);
+                    go.transform.localPosition = new Vector3(x, -8.6f, depths[layer] + 6f);
+
+                    var filter = go.AddComponent<MeshFilter>();
+                    filter.sharedMesh = BuildMountainMesh(width, height, i * 131 + layer * 17);
+                    var renderer = go.AddComponent<MeshRenderer>();
+                    renderer.sharedMaterial = PeakMaterial(colors[layer]);
                     renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     renderer.receiveShadows = false;
 
@@ -187,6 +185,66 @@ namespace RiftRail
                 renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 renderer.receiveShadows = false;
             }
+        }
+
+        /// <summary>把山形做成真正的剪影网格：底边贴地，山脊按 2–3 个峰随机起伏。</summary>
+        private static Mesh BuildMountainMesh(float width, float height, int seed)
+        {
+            var random = new System.Random(seed);
+            const int points = 11;
+            int peaks = 2 + random.Next(2);
+            var apexT = new float[peaks];
+            var apexH = new float[peaks];
+            for (int i = 0; i < peaks; i++)
+            {
+                apexT[i] = (i + 0.5f) / peaks + (float)(random.NextDouble() - 0.5) * 0.14f / peaks;
+                apexH[i] = 0.55f + (float)random.NextDouble() * 0.45f;
+            }
+
+            var vertices = new Vector3[points * 2];
+            for (int i = 0; i < points; i++)
+            {
+                float t = i / (points - 1f);
+                float ridge = 0f;
+                for (int p = 0; p < peaks; p++)
+                {
+                    float halfWidth = 0.62f / peaks;
+                    float d = Mathf.Abs(t - apexT[p]) / halfWidth;
+                    ridge = Mathf.Max(ridge, apexH[p] * Mathf.Max(0f, 1f - d));
+                }
+
+                float x = -width * 0.5f + width * t;
+                vertices[i] = new Vector3(x, ridge * height, 0f);
+                vertices[points + i] = new Vector3(x, -0.6f, 0f);
+            }
+
+            var triangles = new System.Collections.Generic.List<int>((points - 1) * 12);
+            for (int i = 0; i < points - 1; i++)
+            {
+                int tl = i, tr = i + 1;
+                int bl = points + i, br = points + i + 1;
+                // 正反两面都铺，剪影从任意角度看都成立。
+                triangles.AddRange(new[] { bl, tl, tr, bl, tr, br });
+                triangles.AddRange(new[] { bl, tr, tl, bl, br, tr });
+            }
+
+            var mesh = new Mesh { name = "Ink peak" };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static Material PeakMaterial(Color color)
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null)
+                shader = Shader.Find("Unlit/Color");
+            var material = new Material(shader) { name = "Ink peak", color = color };
+            if (material.HasProperty("_BaseColor"))
+                material.SetColor("_BaseColor", color);
+            return material;
         }
 
         private void BuildBamboo()

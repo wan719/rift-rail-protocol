@@ -46,6 +46,8 @@ namespace RiftRail
         {
             controller = GetComponentInParent<RunnerController>();
             transform.localScale = Vector3.one * 1.12f;
+            // 视觉整体下压，让脚底贴住墨线（碰撞胶囊比视觉低）。
+            transform.localPosition = new Vector3(0f, -0.14f, 0f);
 
             // 四肢挂在没有缩放的 pivot 上，否则会被躯干的非等比缩放压成一条线。
             pivot = new GameObject("Pivot").transform;
