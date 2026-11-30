@@ -4,17 +4,18 @@ using UnityEngine.UI;
 namespace RiftRail
 {
     /// <summary>
-    /// 开始界面：运行时搭建，不依赖场景里的布局。
-    /// 全屏压暗 + 标题 + 副标题 + 最佳距离 + 闪烁的开始提示 + 操作行。
-    /// 只在 Ready 阶段显示，跑起来就隐藏。
+    /// 开始界面：运行时搭建，不依赖场景布局。
+    /// 版式照参考图：左侧信息块（kicker → 大标题 → 强调线 → 实心 CTA → 最佳距离），右侧留给跑者。
     /// </summary>
     public sealed class TitleScreen : MonoBehaviour
     {
-        private static readonly Color Backdrop = new Color(0.035f, 0.043f, 0.055f, 0.72f);
-        private static readonly Color Ink = new Color(0.96f, 0.94f, 0.89f, 1f);
+        private static readonly Color Ink = new Color(0.96f, 0.93f, 0.85f, 1f);
         private static readonly Color Accent = new Color(0.25f, 0.82f, 0.86f, 1f);
-        private static readonly Color Warm = new Color(1f, 0.70f, 0.33f, 1f);
-        private static readonly Color Muted = new Color(0.62f, 0.66f, 0.71f, 1f);
+        private static readonly Color Warm = new Color(1f, 0.66f, 0.25f, 1f);
+        private static readonly Color Muted = new Color(0.70f, 0.74f, 0.79f, 1f);
+        private static readonly Color PanelFill = new Color(0.10f, 0.055f, 0.025f, 0.96f);
+
+        private const float LeftMargin = 90f;
 
         private Text bestLabel;
         private Text hintLabel;
@@ -59,7 +60,7 @@ namespace RiftRail
                 return;
 
             blink += Time.unscaledDeltaTime;
-            float alpha = 0.45f + Mathf.PingPong(blink * 0.8f, 0.55f);
+            float alpha = 0.55f + Mathf.PingPong(blink * 0.7f, 0.45f);
             Color color = hintLabel.color;
             color.a = alpha;
             hintLabel.color = color;
@@ -70,19 +71,27 @@ namespace RiftRail
             if (font == null)
                 font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
-            MakeStretch("Backdrop", transform, Backdrop);
-            MakeText(transform, "Kicker", "ARENA  ·  单人竞技场", font, 16, Accent, new Vector2(0f, 212f), new Vector2(820f, 24f));
-            MakeText(transform, "Title", "裂隙轨道协议", font, 68, Ink, new Vector2(0f, 140f), new Vector2(1100f, 96f));
-            MakeImage("Rule", transform, new Vector2(0f, 84f), new Vector2(360f, 2f), Accent);
-            MakeText(transform, "Subtitle", "忍者必须死3  ·  单人竞技场复刻", font, 20, Muted, new Vector2(0f, 42f), new Vector2(900f, 30f));
-            bestLabel = MakeText(transform, "Best", "最佳距离   ——", font, 22, new Color(0.85f, 0.82f, 0.74f), new Vector2(0f, -26f), new Vector2(900f, 30f));
-            hintLabel = MakeText(transform, "Hint", "回车   开始奔跑", font, 32, Warm, new Vector2(0f, -108f), new Vector2(700f, 44f));
-            MakeText(transform, "Controls", "空格 跳跃   /   S 滑铲   /   W 落绳   /   J 回旋刃   /   K 脉冲   /   R 重开",
-                font, 16, Muted, new Vector2(0f, -170f), new Vector2(1100f, 24f));
+            MakeStretch("Backdrop", transform, new Color(0.02f, 0.026f, 0.034f, 0.42f));
+            MakeLeftShade();
 
-            // 右下角版本号：换 Play 会话后一眼就能看出跑的是不是新构建。
-            Text build = MakeText(transform, "Build", $"v{Application.version}   ·   竞技场复刻", font, 14,
-                new Color(0.45f, 0.50f, 0.56f), Vector2.zero, new Vector2(420f, 20f));
+            MakeText("Kicker", "单人竞技场", font, 30, new Color(0.88f, 0.95f, 0.98f),
+                LeftMargin, 252f, 360f, FontStyle.Normal);
+            MakeAccentStrip(LeftMargin, 216f, 170f);
+
+            MakeText("Title", "裂隙轨道协议", font, 92, Ink,
+                LeftMargin - 4f, 138f, 900f, FontStyle.Bold);
+            MakeRule(LeftMargin, 58f, 420f);
+
+            MakeChamferPanel("Start", 470f, 90f, new Vector2(64f, -74f));
+            hintLabel = MakeText("Hint", "回车   开始奔跑   »", font, 34, Warm,
+                64f + 30f, -74f, 420f, FontStyle.Bold);
+
+            bestLabel = MakeText("Best", "最佳距离   ——", font, 26, new Color(0.86f, 0.83f, 0.75f),
+                LeftMargin, -178f, 520f, FontStyle.Normal);
+            MakeRule(LeftMargin, -206f, 150f);
+
+            Text build = MakeText("Build", $"v{Application.version}   ·   竞技场复刻", font, 14,
+                new Color(0.45f, 0.50f, 0.56f), 0f, 0f, 420f, FontStyle.Normal);
             var buildRect = (RectTransform)build.transform;
             buildRect.anchorMin = new Vector2(1f, 0f);
             buildRect.anchorMax = new Vector2(1f, 0f);
@@ -90,7 +99,7 @@ namespace RiftRail
             buildRect.anchoredPosition = new Vector2(-28f, 20f);
         }
 
-        private static Image MakeStretch(string name, Transform parent, Color color)
+        private void MakeStretch(string name, Transform parent, Color color)
         {
             var go = new GameObject(name, typeof(RectTransform));
             go.layer = parent.gameObject.layer;
@@ -103,49 +112,165 @@ namespace RiftRail
             var image = go.AddComponent<Image>();
             image.color = color;
             image.raycastTarget = false;
-            return image;
         }
 
-        private static Image MakeImage(string name, Transform parent, Vector2 position, Vector2 size, Color color)
+        private void MakeLeftShade()
         {
-            var go = new GameObject(name, typeof(RectTransform));
-            go.layer = parent.gameObject.layer;
-            go.transform.SetParent(parent, false);
+            var go = new GameObject("Left shade", typeof(RectTransform));
+            go.layer = transform.gameObject.layer;
+            go.transform.SetParent(transform, false);
             var rect = (RectTransform)go.transform;
-            rect.anchorMin = new Vector2(0.5f, 0.5f);
-            rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.anchoredPosition = position;
-            rect.sizeDelta = size;
+            rect.anchorMin = new Vector2(0f, 0f);
+            rect.anchorMax = new Vector2(0.64f, 1f);
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
             var image = go.AddComponent<Image>();
-            image.color = color;
+            image.sprite = GradientSprite();
+            image.type = Image.Type.Simple;
             image.raycastTarget = false;
-            return image;
         }
 
-        private static Text MakeText(Transform parent, string name, string content, Font font, int size,
-            Color color, Vector2 position, Vector2 rectSize)
+        private Text MakeText(string name, string content, Font font, int size, Color color,
+            float x, float y, float width, FontStyle style)
         {
             var go = new GameObject(name, typeof(RectTransform));
-            go.layer = parent.gameObject.layer;
-            go.transform.SetParent(parent, false);
+            go.layer = transform.gameObject.layer;
+            go.transform.SetParent(transform, false);
+
             var rect = (RectTransform)go.transform;
-            rect.anchorMin = new Vector2(0.5f, 0.5f);
-            rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.anchoredPosition = position;
-            rect.sizeDelta = rectSize;
+            rect.anchorMin = new Vector2(0f, 0.5f);
+            rect.anchorMax = new Vector2(0f, 0.5f);
+            rect.pivot = new Vector2(0f, 0.5f);
+            rect.anchoredPosition = new Vector2(x, y);
+            rect.sizeDelta = new Vector2(width, size + 12f);
 
             var text = go.AddComponent<Text>();
             text.text = content;
             text.font = font;
             text.fontSize = size;
+            text.fontStyle = style;
             text.color = color;
-            text.alignment = TextAnchor.MiddleCenter;
+            text.alignment = TextAnchor.MiddleLeft;
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
             text.verticalOverflow = VerticalWrapMode.Overflow;
             text.raycastTarget = false;
             return text;
+        }
+
+        private void MakeRule(float x, float y, float width)
+        {
+            MakeBar("Rule", new Vector2(x, y), new Vector2(width, 2f), Accent);
+            for (int i = 0; i < 3; i++)
+                MakeBar($"Rule dash {i}", new Vector2(x + width + 14f + i * 16f, y), new Vector2(8f, 2f), Accent);
+        }
+
+        private void MakeAccentStrip(float x, float y, float width)
+        {
+            MakeBar("Accent", new Vector2(x, y), new Vector2(width, 3f), Accent);
+            for (int i = 0; i < 3; i++)
+                MakeBar($"Accent dash {i}", new Vector2(x + width + 16f + i * 18f, y), new Vector2(10f, 3f), Accent);
+        }
+
+        private void MakeBar(string name, Vector2 position, Vector2 size, Color color)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.layer = transform.gameObject.layer;
+            go.transform.SetParent(transform, false);
+            var rect = (RectTransform)go.transform;
+            rect.anchorMin = new Vector2(0f, 0.5f);
+            rect.anchorMax = new Vector2(0f, 0.5f);
+            rect.pivot = new Vector2(0f, 0.5f);
+            rect.anchoredPosition = position;
+            rect.sizeDelta = size;
+            var image = go.AddComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
+        }
+
+        private void MakeChamferPanel(string name, float width, float height, Vector2 position)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.layer = transform.gameObject.layer;
+            go.transform.SetParent(transform, false);
+            var rect = (RectTransform)go.transform;
+            rect.anchorMin = new Vector2(0f, 0.5f);
+            rect.anchorMax = new Vector2(0f, 0.5f);
+            rect.pivot = new Vector2(0f, 0.5f);
+            rect.anchoredPosition = position;
+            rect.sizeDelta = new Vector2(width, height);
+
+            var image = go.AddComponent<Image>();
+            image.sprite = ChamferSprite((int)width, (int)height, 22, PanelFill, Warm, 3);
+            image.raycastTarget = false;
+        }
+
+        private static Sprite chamfer;
+        private static Sprite gradient;
+
+        private static Sprite ChamferSprite(int width, int height, int cut, Color fill, Color border, int thickness)
+        {
+            if (chamfer != null)
+                return chamfer;
+
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+
+            var pixels = new Color[width * height];
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    bool inside = InsideChamfer(x, y, width, height, cut);
+                    bool inner = InsideChamfer(x - thickness, y - thickness,
+                        width - thickness * 2, height - thickness * 2, cut - thickness);
+                    pixels[y * width + x] = inside ? (inner ? fill : border) : new Color(0f, 0f, 0f, 0f);
+                }
+            }
+
+            texture.SetPixels(pixels);
+            texture.Apply();
+            chamfer = Sprite.Create(texture, new Rect(0f, 0f, width, height), new Vector2(0.5f, 0.5f));
+            return chamfer;
+        }
+
+        private static bool InsideChamfer(int x, int y, int width, int height, int cut)
+        {
+            if (x < 0 || y < 0 || x >= width || y >= height)
+                return false;
+            int edgeX = Mathf.Min(x, width - 1 - x);
+            int edgeY = Mathf.Min(y, height - 1 - y);
+            return edgeX + edgeY >= cut;
+        }
+
+        private static Sprite GradientSprite()
+        {
+            if (gradient != null)
+                return gradient;
+
+            const int width = 96;
+            var texture = new Texture2D(width, 4, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+
+            for (int y = 0; y < 4; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    float t = x / (width - 1f);
+                    float alpha = Mathf.Lerp(0.94f, 0f, t * t);
+                    texture.SetPixel(x, y, new Color(0.012f, 0.016f, 0.024f, alpha));
+                }
+            }
+
+            texture.Apply();
+            gradient = Sprite.Create(texture, new Rect(0f, 0f, width, 4), new Vector2(0.5f, 0.5f));
+            return gradient;
         }
     }
 }

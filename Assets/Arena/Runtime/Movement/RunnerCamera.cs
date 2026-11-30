@@ -21,6 +21,8 @@ namespace RiftRail
         [SerializeField, Range(0f, 20f)] private float pitchDegrees = 6f;
         [Tooltip("偏航：相机稍微侧过身，让弯折的侧面吃到光。")]
         [SerializeField, Range(0f, 20f)] private float yawDegrees = 8f;
+        [Tooltip("开始界面：相机后退一点，把跑者放在画面右侧，给左侧标题块留位置。")]
+        [SerializeField, Range(0f, 12f)] private float titleOffset = 6.5f;
 
         private Camera view;
         private RunnerController runnerController;
@@ -96,7 +98,8 @@ namespace RiftRail
             float targetX = runner.position.x + lookAhead + (runnerController.IsFlying ? 1.1f : 0f);
             if (runnerController.Phase == RunnerController.RunPhase.Ready)
             {
-                focusX = targetX;
+                // 开始界面把跑者推到画面右侧，左侧留给标题块；开跑后 focusX 会平滑追回正常取景。
+                focusX = targetX - titleOffset;
                 shakeRemaining = 0f;
                 shakeStrength = 0f;
                 punch = 0f;

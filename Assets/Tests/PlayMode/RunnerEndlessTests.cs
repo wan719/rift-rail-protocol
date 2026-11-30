@@ -555,7 +555,7 @@ public class RunnerEndlessTests
         Camera view = Camera.main;
         float reach = -view.transform.position.z / Mathf.Max(0.01f, view.transform.forward.z);
         Vector3 lookAt = view.transform.position + view.transform.forward * reach;
-        Assert.That(lookAt.x, Is.EqualTo(5.5f).Within(0.2f));
+        Assert.That(lookAt.x, Is.EqualTo(-1f).Within(0.2f));
         Assert.That(lookAt.z, Is.EqualTo(0f).Within(0.05f));
         var opening = new Dictionary<int, string>();
         foreach (Transform item in segments)
