@@ -79,6 +79,15 @@ namespace RiftRail
             hintLabel = MakeText(transform, "Hint", "回车   开始奔跑", font, 32, Warm, new Vector2(0f, -108f), new Vector2(700f, 44f));
             MakeText(transform, "Controls", "空格 跳跃   /   S 滑铲   /   W 落绳   /   J 回旋刃   /   K 脉冲   /   R 重开",
                 font, 16, Muted, new Vector2(0f, -170f), new Vector2(1100f, 24f));
+
+            // 右下角版本号：换 Play 会话后一眼就能看出跑的是不是新构建。
+            Text build = MakeText(transform, "Build", $"v{Application.version}   ·   竞技场复刻", font, 14,
+                new Color(0.45f, 0.50f, 0.56f), Vector2.zero, new Vector2(420f, 20f));
+            var buildRect = (RectTransform)build.transform;
+            buildRect.anchorMin = new Vector2(1f, 0f);
+            buildRect.anchorMax = new Vector2(1f, 0f);
+            buildRect.pivot = new Vector2(1f, 0f);
+            buildRect.anchoredPosition = new Vector2(-28f, 20f);
         }
 
         private static Image MakeStretch(string name, Transform parent, Color color)
