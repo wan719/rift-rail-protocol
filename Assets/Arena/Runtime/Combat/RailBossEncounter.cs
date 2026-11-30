@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using RiftRail.Scoring;
 using UnityEngine;
 
 namespace RiftRail
@@ -29,6 +30,9 @@ namespace RiftRail
         [SerializeField] private GameObject shuttle;
         [SerializeField] private GameObject pickupTemplate;
         [SerializeField] private Transform flightObjects;
+
+        [Header("Scoring")]
+        [SerializeField] private ScoreRules scoreRules;
 
         private readonly List<GameObject> pickups = new();
         private float elapsed;
@@ -65,14 +69,27 @@ namespace RiftRail
         public int TimeScore { get; private set; }
         public int FlightScore { get; private set; }
         public int PickupScore { get; private set; }
-        public int Score => runner.Distance + DamageScore + KillScore + TimeScore + FlightScore + PickupScore;
 
-        public void AddPickupScore(int value)
+        /// <summary>计分配置；场景里没挂就用默认 100% 加成。</summary>
+        public ScoreRules Rules => scoreRules ??= new ScoreRules();
+
+        /// <summary>竞技场距离分，走原作公式（距离 × 加成 × 100）。</summary>
+        public long DistanceScore => Rules.DistanceScore(runner != null ? runner.Distance : 0f);
+
+        /// <summary>课程自创段：守卫与飞行奖励，不计入竞技场分。</summary>
+        public long CourseScore => DamageScore + KillScore + TimeScore + FlightScore;
+
+        /// <summary>竞技场分 = 距离 + 忍币。Boss 段和杀怪段在 P1 / P2 接进来。</summary>
+        public long ArenaScore => DistanceScore + PickupScore;
+
+        public long Score => ArenaScore + CourseScore;
+
+        /// <summary>吃到忍币，按原作忍币公式记分。</summary>
+        public void AddCoin(CoinKind kind, int count = 1)
         {
-            if (value <= 0)
-                return;
-
-            PickupScore += value;
+            long gained = Rules.CoinScore(kind, count);
+            if (gained > 0)
+                PickupScore += (int)gained;
         }
 
         private void OnEnable() => runner.PhaseChanged += OnRunnerPhase;

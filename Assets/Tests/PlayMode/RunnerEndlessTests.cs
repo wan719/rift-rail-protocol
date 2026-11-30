@@ -342,7 +342,7 @@ public class RunnerEndlessTests
         yield return Tap(Key.R);
         AssertReady();
         Assert.That(BossState(boss), Is.EqualTo("Waiting"));
-        Assert.That(CombatValue<int>(boss, "Score"), Is.Zero);
+        Assert.That(CombatValue<long>(boss, "Score"), Is.Zero);
         Assert.That(GameObject.Find("Flight Pickup"), Is.Null);
     }
 

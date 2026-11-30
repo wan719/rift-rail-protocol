@@ -1,0 +1,14 @@
+{
+    "name": "RiftRail.Scoring",
+    "rootNamespace": "RiftRail.Scoring",
+    "references": [],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

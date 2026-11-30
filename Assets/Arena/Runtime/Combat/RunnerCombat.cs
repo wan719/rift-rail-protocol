@@ -1,3 +1,4 @@
+using RiftRail.Scoring;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -203,7 +204,7 @@ namespace RiftRail
                 if (!coin.TryCollect())
                     return;
 
-                encounter?.AddPickupScore(coin.Value);
+                encounter?.AddCoin(CoinKind.Gold);
                 RunnerFeedback.Pickup(coinPosition);
             }
         }

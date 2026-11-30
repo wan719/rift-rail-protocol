@@ -24,7 +24,7 @@ namespace RiftRail
 
         private Text breakdownLabel;
         private static Font chineseFont;
-        private int shownScore = -1;
+        private long shownScore = -1L;
         private int shownDistance = -1;
         private int shownEnergy = -1;
         private int shownCooldown = -1;
@@ -42,7 +42,7 @@ namespace RiftRail
             breakdownLabel = clone.GetComponent<Text>();
             var rect = clone.GetComponent<RectTransform>();
             rect.anchoredPosition = new Vector2(0f, -147f);
-            rect.sizeDelta = new Vector2(566f, 22f);
+            rect.sizeDelta = new Vector2(566f, 46f);
             breakdownLabel.font = detailLabel.font;
             breakdownLabel.fontSize = 14;
             breakdownLabel.color = new Color(0.58f, 0.90f, 0.94f);
@@ -113,7 +113,7 @@ namespace RiftRail
             if (encounter == null)
                 return;
 
-            int score = encounter.Score;
+            long score = encounter.Score;
             if (score != shownScore)
             {
                 shownScore = score;
@@ -227,23 +227,22 @@ namespace RiftRail
 
         private void UpdateBreakdown(RunnerController.RunPhase phase, int distance)
         {
-            if (breakdownLabel == null)
+            if (breakdownLabel == null || encounter == null)
                 return;
 
-            int bossScore = encounter == null
-                ? 0
-                : encounter.DamageScore + encounter.KillScore + encounter.TimeScore + encounter.FlightScore;
-            int pickupScore = encounter == null ? 0 : encounter.PickupScore;
-            bool show = (bossScore > 0 || pickupScore > 0)
+            long distanceScore = encounter.DistanceScore;
+            int courseScore = encounter.DamageScore + encounter.KillScore + encounter.TimeScore + encounter.FlightScore;
+            int pickupScore = encounter.PickupScore;
+            bool show = (distanceScore > 0 || courseScore > 0 || pickupScore > 0)
                 && (phase == RunnerController.RunPhase.Failed || phase == RunnerController.RunPhase.Complete);
             breakdownLabel.gameObject.SetActive(show);
             if (!show)
                 return;
 
-            string coins = pickupScore > 0 ? $"   金币 {pickupScore}" : string.Empty;
-            breakdownLabel.text = phase == RunnerController.RunPhase.Complete
-                ? $"守卫 {bossScore}   /   距离 {distance}{coins}"
-                : $"守卫  伤害 {encounter.DamageScore}   击杀 {encounter.KillScore}   时间 {encounter.TimeScore}   飞行 {encounter.FlightScore}{coins}";
+            string coins = pickupScore > 0 ? $"   忍币 {pickupScore:N0}" : string.Empty;
+            breakdownLabel.text =
+                $"竞技场 {encounter.ArenaScore:N0}   距离 {distanceScore:N0}{coins}\n" +
+                $"自创段   伤害 {encounter.DamageScore}   击杀 {encounter.KillScore}   时间 {encounter.TimeScore}   飞行 {encounter.FlightScore}";
         }
     }
 }
