@@ -40,7 +40,6 @@ namespace RiftRail
 
             BuildSky();
             BuildMountains();
-            BuildBamboo();
         }
 
         private void LateUpdate()
@@ -245,28 +244,6 @@ namespace RiftRail
             if (material.HasProperty("_BaseColor"))
                 material.SetColor("_BaseColor", color);
             return material;
-        }
-
-        private void BuildBamboo()
-        {
-            for (int i = 0; i < 10; i++)
-            {
-                var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                go.name = $"Bamboo {i}";
-                Object.Destroy(go.GetComponent<Collider>());
-                go.transform.SetParent(transform, false);
-
-                float x = -16f + i * 3.4f + Random.Range(-1f, 1f);
-                float height = 16f + Random.Range(0f, 8f);
-                go.transform.localPosition = new Vector3(x, -7f + height * 0.5f, 24f + Random.Range(0f, 6f));
-                go.transform.localScale = new Vector3(0.22f, height * 0.5f, 0.22f);
-                go.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(-3f, 3f));
-
-                var renderer = go.GetComponent<Renderer>();
-                renderer.sharedMaterial = new Material(bambooMaterial) { color = new Color(0.16f, 0.24f, 0.20f) };
-                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                renderer.receiveShadows = false;
-            }
         }
 
         private static Material CreateMaterial(string name)
