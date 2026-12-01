@@ -161,6 +161,15 @@ namespace RiftRail
                     yield return null;
                 }
             }
+
+            // -freezeat <秒>：跑 N 秒后暂停时间，方便截 Boss 图。
+            int freezeIndex = System.Array.IndexOf(args, "-freezeat");
+            if (freezeIndex >= 0 && freezeIndex + 1 < args.Length
+                && float.TryParse(args[freezeIndex + 1], out float freezeAt))
+            {
+                yield return new WaitForSeconds(freezeAt);
+                Time.timeScale = 0f;
+            }
         }
 
         private void QueueJump(InputAction.CallbackContext _)

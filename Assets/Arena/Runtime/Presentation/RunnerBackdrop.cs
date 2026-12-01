@@ -170,20 +170,6 @@ namespace RiftRail
                 }
             }
 
-            for (int i = 0; i < 10; i++)
-            {
-                var strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                strip.name = "Ink bridge";
-                Object.Destroy(strip.GetComponent<Collider>());
-                strip.transform.SetParent(transform, false);
-                strip.transform.localPosition = new Vector3(-16f + i * 3.6f, -2.2f + (i % 3) * 1.6f, 52f);
-                strip.transform.localScale = new Vector3(5.5f, 0.12f, 0.3f);
-                strip.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(-4f, 4f));
-                var renderer = strip.GetComponent<Renderer>();
-                renderer.sharedMaterial = new Material(mountainMaterial) { color = new Color(0.12f, 0.16f, 0.20f) };
-                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                renderer.receiveShadows = false;
-            }
         }
 
         /// <summary>把山形做成真正的剪影网格：底边贴地，山脊按 2–3 个峰随机起伏。</summary>
