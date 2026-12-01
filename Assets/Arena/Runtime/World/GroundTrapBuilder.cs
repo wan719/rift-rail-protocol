@@ -25,6 +25,7 @@ namespace RiftRail
                     continue;
                 Transform rail = renderer.transform;
                 float width = Mathf.Max(1f, rail.localScale.x);
+                float localX = rail.localPosition.x;
 
                 // 原作是一条粗黑墨线：把轨道上所有亮色件都染成墨色，再叠一条薄墨带。
                 foreach (Renderer part in segment.GetComponentsInChildren<Renderer>(true))
@@ -38,18 +39,68 @@ namespace RiftRail
                     {
                         color = new Color(0.04f, 0.045f, 0.05f)
                     };
+                    // 轨道本身的方块网格会从墨带边上露出来（接缝像台阶），只留墨带。
+                    part.enabled = false;
                 }
 
-                GameObject deck = CreateVisual(segment.transform, PrimitiveType.Cube,
-                    new Vector3(rail.localPosition.x, 0.04f, 0.4f),
-                    new Vector3(width, 0.28f, 1.0f), DeckMaterial, Quaternion.identity);
-                deck.name = "Ground deck";
+                // 黑墨线：用一条边缘有起伏的窄带代替方块，接缝处用世界坐标取噪声，保证连续。
+                var deck = new GameObject("Ground deck");
+                deck.transform.SetParent(segment.transform, false);
+                var filter = deck.AddComponent<MeshFilter>();
+                filter.sharedMesh = BuildInkRibbon(segment.transform.position.x, rail.localPosition.x, width);
+                var deckRenderer = deck.AddComponent<MeshRenderer>();
+                deckRenderer.sharedMaterial = DeckMaterial;
+                deckRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                deckRenderer.receiveShadows = false;
 
-                GameObject smear = CreateVisual(segment.transform, PrimitiveType.Cube,
-                    new Vector3(rail.localPosition.x, -0.16f, 0.5f),
-                    new Vector3(width + 0.6f, 0.06f, 1.3f), DarkMaterial, Quaternion.identity);
-                smear.name = "Ink smear";
+                // 几滴墨点：让这条线看起来是画上去的，而不是一根干净的长条。
+                for (int i = 0; i < 3; i++)
+                {
+                    float sx = localX + Mathf.Lerp(2f, width - 2f, (i + 0.35f + Random.value * 0.3f) / 3f);
+                    float sy = Random.value > 0.5f ? 0.085f : -0.11f;
+                    GameObject splash = CreateVisual(segment.transform, PrimitiveType.Quad,
+                        new Vector3(sx, sy, 0.24f),
+                        new Vector3(0.08f + Random.Range(0f, 0.10f), 0.022f, 1f),
+                        DeckMaterial, Quaternion.identity);
+                    splash.name = "Ink splash";
+                }
             }
+        }
+
+        /// <summary>一条有手绘起伏的墨带：上沿略高于轨道，下沿略低，两端按世界坐标取噪声保证跨段连续。</summary>
+        private static Mesh BuildInkRibbon(float worldOriginX, float localX, float width)
+        {
+            const int steps = 14;
+            const float z = 0.25f;
+            var vertices = new Vector3[steps * 2];
+            var triangles = new System.Collections.Generic.List<int>((steps - 1) * 12);
+
+            for (int i = 0; i < steps; i++)
+            {
+                float t = i / (steps - 1f);
+                float x = localX + t * width;
+                float worldX = worldOriginX + x;
+                float top = 0.085f + (Mathf.PerlinNoise(worldX * 0.55f, 1.3f) - 0.5f) * 0.045f;
+                float bottom = -0.115f - (Mathf.PerlinNoise(worldX * 0.45f, 5.1f) - 0.5f) * 0.045f;
+
+                vertices[i * 2] = new Vector3(x, top, z);
+                vertices[i * 2 + 1] = new Vector3(x, bottom, z);
+            }
+
+            for (int i = 0; i < steps - 1; i++)
+            {
+                int topA = i * 2, bottomA = i * 2 + 1;
+                int topB = (i + 1) * 2, bottomB = (i + 1) * 2 + 1;
+                triangles.AddRange(new[] { topA, bottomA, topB, topB, bottomA, bottomB });
+                triangles.AddRange(new[] { topA, topB, bottomA, topB, bottomB, bottomA });
+            }
+
+            var mesh = new Mesh { name = "Ink ribbon" };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         public static void AddSpikes(GameObject segment)
