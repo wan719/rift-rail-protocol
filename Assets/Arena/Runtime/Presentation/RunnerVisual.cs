@@ -57,10 +57,15 @@ namespace RiftRail
 
             head = Part("Head", PrimitiveType.Sphere, new Vector3(0.01f, 0.64f, 0f),
                 new Vector3(0.28f, 0.30f, 0.28f), Skin, pivot);
-            Part("Visor", PrimitiveType.Cube, new Vector3(0.13f, 0.65f, 0f),
-                new Vector3(0.05f, 0.07f, 0.20f), Glow, head);
-            Part("Hair", PrimitiveType.Cube, new Vector3(-0.05f, 0.80f, 0f),
-                new Vector3(0.20f, 0.07f, 0.16f), Ink, head);
+            // 面罩做宽一点、贴在脸的正面，远看也能看出朝向 +X（前进方向）。
+            Part("Visor", PrimitiveType.Cube, new Vector3(0.145f, 0.635f, 0f),
+                new Vector3(0.06f, 0.09f, 0.24f), Glow, head);
+            Part("Face", PrimitiveType.Cube, new Vector3(0.10f, 0.60f, 0f),
+                new Vector3(0.10f, 0.10f, 0.20f), Skin, head);
+            Part("Hair", PrimitiveType.Cube, new Vector3(-0.06f, 0.795f, 0f),
+                new Vector3(0.20f, 0.05f, 0.17f), Ink, head);
+            Part("Ponytail", PrimitiveType.Cube, new Vector3(-0.17f, 0.70f, 0f),
+                new Vector3(0.16f, 0.07f, 0.09f), Ink, head);
 
             frontShoulder = Chain("Front arm", pivot, new Vector3(0.01f, 0.50f, 0.10f),
                 0.24f, 0.22f, 0.052f, out frontElbow);
@@ -166,7 +171,7 @@ namespace RiftRail
                 PoseRunOrIdle(running);
             }
 
-            float targetLean = sliding ? 26f : running ? -11f : 0f;
+            float targetLean = sliding ? 26f : running ? -18f : 0f;
             lean = Mathf.Lerp(lean, targetLean, 1f - Mathf.Exp(-9f * Time.deltaTime));
             float targetBob = running && !airborne && !sliding
                 ? Mathf.Abs(Mathf.Sin(cycle)) * 0.035f
@@ -178,7 +183,7 @@ namespace RiftRail
             if (torso != null)
                 torso.localRotation = Quaternion.Euler(0f, 0f, lean);
 
-            float headTilt = sliding ? 18f : running ? 6f : 0f;
+            float headTilt = sliding ? 18f : running ? 10f : 0f;
             if (head != null)
                 head.localRotation = Quaternion.Euler(0f, 0f, headTilt);
 
@@ -194,51 +199,54 @@ namespace RiftRail
             }
         }
 
+        // 约定：绕 Z 正角 = 肢体末端朝 +X（前进方向）摆。
+        // 腿：髋正角向前跨，膝盖负角把小腿收向身后；臂：肩正角向前，手肘正角把前臂收向胸前。
         private void PoseRunOrIdle(bool running)
         {
-            float swing = Mathf.Sin(cycle) * (running ? 34f : 3f);
-            float bobPhase = Mathf.Cos(cycle);
+            float s = Mathf.Sin(cycle) * (running ? 1f : 0.08f);
 
-            Set(frontHip, -18f - swing);
-            Set(backHip, 20f + swing);
-            Set(frontKnee, KneeBend(swing, true));
-            Set(backKnee, KneeBend(swing, false));
+            float frontHipAngle = 18f + s * 32f;
+            float backHipAngle = -18f - s * 32f;
+            Set(frontHip, frontHipAngle);
+            Set(backHip, backHipAngle);
+            Set(frontKnee, -KneeBend(frontHipAngle));
+            Set(backKnee, -KneeBend(backHipAngle));
 
-            Set(frontShoulder, 30f + swing * 0.8f);
-            Set(backShoulder, -40f - swing * 0.8f);
-            Set(frontElbow, -55f - bobPhase * 8f);
-            Set(backElbow, -65f + bobPhase * 8f);
+            // 同侧手臂与腿反相：腿在前时手臂在后。
+            Set(frontShoulder, -16f - s * 30f);
+            Set(backShoulder, 16f + s * 30f);
+            Set(frontElbow, 68f + Mathf.Max(0f, -s) * 14f);
+            Set(backElbow, 74f + Mathf.Max(0f, s) * 14f);
         }
 
         private void PoseAir()
         {
-            Set(frontHip, -52f);
-            Set(backHip, 14f);
-            Set(frontKnee, 72f);
-            Set(backKnee, 38f);
-            Set(frontShoulder, 62f);
-            Set(backShoulder, -78f);
-            Set(frontElbow, -48f);
-            Set(backElbow, -52f);
+            Set(frontHip, 46f);
+            Set(backHip, 26f);
+            Set(frontKnee, -78f);
+            Set(backKnee, -62f);
+            Set(frontShoulder, -34f);
+            Set(backShoulder, 28f);
+            Set(frontElbow, 62f);
+            Set(backElbow, 70f);
         }
 
         private void PoseSlide()
         {
-            Set(frontHip, -74f);
-            Set(backHip, -58f);
-            Set(frontKnee, 26f);
-            Set(backKnee, 40f);
-            Set(frontShoulder, -46f);
-            Set(backShoulder, -62f);
-            Set(frontElbow, -40f);
-            Set(backElbow, -45f);
+            Set(frontHip, 66f);
+            Set(backHip, 52f);
+            Set(frontKnee, -18f);
+            Set(backKnee, -26f);
+            Set(frontShoulder, -40f);
+            Set(backShoulder, -54f);
+            Set(frontElbow, 40f);
+            Set(backElbow, 46f);
         }
 
-        private static float KneeBend(float swing, bool front)
+        private static float KneeBend(float hipAngle)
         {
-            // 腿向后摆时收小腿；向前跨时几乎伸直。
-            float back = front ? Mathf.Max(0f, -swing) : Mathf.Max(0f, swing);
-            return 8f + back * 1.6f;
+            // 腿越靠后，小腿收得越多（脚后跟抬向臀部）。
+            return 6f + Mathf.Max(0f, -hipAngle) * 1.35f;
         }
 
         private static void Set(Transform part, float angle)
