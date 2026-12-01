@@ -3,8 +3,8 @@ using UnityEngine;
 namespace RiftRail
 {
     /// <summary>
-    /// 忍者版火柴人：浅色头身 + 墨色四肢 + 红围巾、青目镜。
-    /// 四肢加粗并补上手脚，45 像素高度也能看清动作。
+    /// 忍者火柴人：浅色头身 + 墨色四肢，四肢是两节（大腿/小腿、上臂/前臂），
+    /// 跑步时膝盖和手肘会弯，起跳收腿、滑铲后仰、待机轻微呼吸。
     /// </summary>
     public sealed class RunnerVisual : MonoBehaviour
     {
@@ -16,14 +16,13 @@ namespace RiftRail
         private Transform pivot;
         private Transform torso;
         private Transform head;
-        private Transform frontArm;
-        private Transform backArm;
-        private Transform frontLeg;
-        private Transform backLeg;
+        private Transform frontHip, frontKnee, backHip, backKnee;
+        private Transform frontShoulder, frontElbow, backShoulder, backElbow;
         private Transform[] scarfSegments;
         private RunnerController controller;
         private float cycle;
         private float lean;
+        private float bob;
 
         public static void Attach(Transform root)
         {
@@ -63,44 +62,58 @@ namespace RiftRail
             Part("Hair", PrimitiveType.Cube, new Vector3(-0.05f, 0.80f, 0f),
                 new Vector3(0.20f, 0.07f, 0.16f), Ink, head);
 
-            frontArm = Limb("Front arm", new Vector3(0.01f, 0.48f, 0.09f), 0.058f, 0.46f, 40f);
-            backArm = Limb("Back arm", new Vector3(0.01f, 0.48f, -0.09f), 0.058f, 0.46f, -58f);
-            frontLeg = Limb("Front leg", new Vector3(0f, 0.06f, 0.075f), 0.066f, 0.62f, -22f);
-            backLeg = Limb("Back leg", new Vector3(0f, 0.06f, -0.075f), 0.066f, 0.62f, 26f);
+            frontShoulder = Chain("Front arm", pivot, new Vector3(0.01f, 0.50f, 0.10f),
+                0.24f, 0.22f, 0.052f, out frontElbow);
+            backShoulder = Chain("Back arm", pivot, new Vector3(0.01f, 0.50f, -0.10f),
+                0.24f, 0.22f, 0.052f, out backElbow);
+            frontHip = Chain("Front leg", pivot, new Vector3(0f, 0.05f, 0.075f),
+                0.30f, 0.30f, 0.062f, out frontKnee);
+            backHip = Chain("Back leg", pivot, new Vector3(0f, 0.05f, -0.075f),
+                0.30f, 0.30f, 0.062f, out backKnee);
 
-            scarfSegments = new Transform[3];
+            scarfSegments = new Transform[4];
             for (int i = 0; i < scarfSegments.Length; i++)
             {
                 scarfSegments[i] = Part($"Scarf {i + 1}", PrimitiveType.Cube,
-                    new Vector3(-0.14f - i * 0.12f, 0.56f + i * 0.02f, 0f),
-                    new Vector3(0.14f, 0.08f, 0.09f), Scarf, pivot);
+                    new Vector3(-0.13f - i * 0.11f, 0.56f + i * 0.015f, 0f),
+                    new Vector3(0.13f, 0.075f, 0.085f), Scarf, pivot);
             }
         }
 
-        private Transform Limb(string name, Vector3 anchor, float radius, float length, float angle)
+        /// <summary>两节肢体：根（髋/肩）→ 中段（膝/肘）→ 末端（脚/手）。</summary>
+        private Transform Chain(string name, Transform parent, Vector3 anchor,
+            float upperLength, float lowerLength, float radius, out Transform joint)
         {
             var root = new GameObject(name).transform;
-            root.SetParent(pivot, false);
+            root.SetParent(parent, false);
             root.localPosition = anchor;
-            root.localRotation = Quaternion.Euler(0f, 0f, angle);
 
-            var mesh = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            mesh.name = name + " mesh";
-            Object.Destroy(mesh.GetComponent<Collider>());
-            mesh.transform.SetParent(root, false);
-            mesh.transform.localPosition = new Vector3(0f, -length * 0.5f, 0f);
-            mesh.transform.localScale = new Vector3(radius * 2f, length * 0.5f, radius * 2f);
-            Paint(mesh, Ink);
+            Segment(root, upperLength, radius, name + " upper");
 
-            // 手 / 脚：让末端有个明确的形状，远看也知道四肢朝哪。
+            joint = new GameObject(name + " joint").transform;
+            joint.SetParent(root, false);
+            joint.localPosition = new Vector3(0f, -upperLength, 0f);
+            Segment(joint, lowerLength, radius * 0.88f, name + " lower");
+
             var end = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             end.name = name + " end";
             Object.Destroy(end.GetComponent<Collider>());
-            end.transform.SetParent(root, false);
-            end.transform.localPosition = new Vector3(0f, -length, 0f);
-            end.transform.localScale = Vector3.one * (radius * 2.6f);
+            end.transform.SetParent(joint, false);
+            end.transform.localPosition = new Vector3(0f, -lowerLength, 0f);
+            end.transform.localScale = Vector3.one * (radius * 2.5f);
             Paint(end, Ink);
             return root;
+        }
+
+        private void Segment(Transform parent, float length, float radius, string name)
+        {
+            var mesh = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            mesh.name = name;
+            Object.Destroy(mesh.GetComponent<Collider>());
+            mesh.transform.SetParent(parent, false);
+            mesh.transform.localPosition = new Vector3(0f, -length * 0.5f, 0f);
+            mesh.transform.localScale = new Vector3(radius * 2f, length * 0.5f, radius * 2f);
+            Paint(mesh, Ink);
         }
 
         private Transform Part(string name, PrimitiveType type, Vector3 position, Vector3 scale,
@@ -134,31 +147,104 @@ namespace RiftRail
         private void LateUpdate()
         {
             bool running = controller != null && controller.Phase == RunnerController.RunPhase.Running;
-            float speed = running ? (controller.IsSliding ? 4f : 12f) : 2.4f;
+            bool sliding = running && controller.IsSliding;
+            bool airborne = running && !controller.IsGrounded && !sliding;
+
+            float speed = running ? (sliding ? 3f : 13f) : 2.2f;
             cycle += Time.deltaTime * speed;
 
-            float swing = Mathf.Sin(cycle) * (running ? 32f : 9f);
-            if (frontLeg != null)
-                frontLeg.localRotation = Quaternion.Euler(0f, 0f, -22f - swing);
-            if (backLeg != null)
-                backLeg.localRotation = Quaternion.Euler(0f, 0f, 26f + swing);
-            if (frontArm != null)
-                frontArm.localRotation = Quaternion.Euler(0f, 0f, 40f + swing * 0.95f);
-            if (backArm != null)
-                backArm.localRotation = Quaternion.Euler(0f, 0f, -58f - swing * 0.95f);
+            if (airborne)
+            {
+                PoseAir();
+            }
+            else if (sliding)
+            {
+                PoseSlide();
+            }
+            else
+            {
+                PoseRunOrIdle(running);
+            }
 
-            lean = Mathf.Lerp(lean, running ? -10f : 0f, 1f - Mathf.Exp(-6f * Time.deltaTime));
+            float targetLean = sliding ? 26f : running ? -11f : 0f;
+            lean = Mathf.Lerp(lean, targetLean, 1f - Mathf.Exp(-9f * Time.deltaTime));
+            float targetBob = running && !airborne && !sliding
+                ? Mathf.Abs(Mathf.Sin(cycle)) * 0.035f
+                : 0f;
+            bob = Mathf.Lerp(bob, targetBob, 1f - Mathf.Exp(-12f * Time.deltaTime));
+
             if (pivot != null)
-                pivot.localRotation = Quaternion.Euler(0f, 0f, lean);
+                pivot.localPosition = new Vector3(0f, bob, 0f);
+            if (torso != null)
+                torso.localRotation = Quaternion.Euler(0f, 0f, lean);
+
+            float headTilt = sliding ? 18f : running ? 6f : 0f;
+            if (head != null)
+                head.localRotation = Quaternion.Euler(0f, 0f, headTilt);
 
             if (scarfSegments != null)
             {
+                float waveSpeed = running ? 1.9f : 1.1f;
                 for (int i = 0; i < scarfSegments.Length; i++)
                 {
-                    float wave = Mathf.Sin(cycle * 1.6f - i * 0.6f) * (running ? 10f : 3f);
-                    scarfSegments[i].localRotation = Quaternion.Euler(0f, 0f, 10f + i * 7f + wave);
+                    float wave = Mathf.Sin(cycle * waveSpeed - i * 0.7f) * (running ? 12f : 4f);
+                    float lift = sliding ? -14f : running ? (airborne ? 18f : 8f) : 0f;
+                    scarfSegments[i].localRotation = Quaternion.Euler(lift, 0f, 12f + i * 8f + wave);
                 }
             }
+        }
+
+        private void PoseRunOrIdle(bool running)
+        {
+            float swing = Mathf.Sin(cycle) * (running ? 34f : 3f);
+            float bobPhase = Mathf.Cos(cycle);
+
+            Set(frontHip, -18f - swing);
+            Set(backHip, 20f + swing);
+            Set(frontKnee, KneeBend(swing, true));
+            Set(backKnee, KneeBend(swing, false));
+
+            Set(frontShoulder, 30f + swing * 0.8f);
+            Set(backShoulder, -40f - swing * 0.8f);
+            Set(frontElbow, -55f - bobPhase * 8f);
+            Set(backElbow, -65f + bobPhase * 8f);
+        }
+
+        private void PoseAir()
+        {
+            Set(frontHip, -52f);
+            Set(backHip, 14f);
+            Set(frontKnee, 72f);
+            Set(backKnee, 38f);
+            Set(frontShoulder, 62f);
+            Set(backShoulder, -78f);
+            Set(frontElbow, -48f);
+            Set(backElbow, -52f);
+        }
+
+        private void PoseSlide()
+        {
+            Set(frontHip, -74f);
+            Set(backHip, -58f);
+            Set(frontKnee, 26f);
+            Set(backKnee, 40f);
+            Set(frontShoulder, -46f);
+            Set(backShoulder, -62f);
+            Set(frontElbow, -40f);
+            Set(backElbow, -45f);
+        }
+
+        private static float KneeBend(float swing, bool front)
+        {
+            // 腿向后摆时收小腿；向前跨时几乎伸直。
+            float back = front ? Mathf.Max(0f, -swing) : Mathf.Max(0f, swing);
+            return 8f + back * 1.6f;
+        }
+
+        private static void Set(Transform part, float angle)
+        {
+            if (part != null)
+                part.localRotation = Quaternion.Euler(0f, 0f, angle);
         }
     }
 }

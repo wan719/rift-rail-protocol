@@ -516,6 +516,9 @@ namespace RiftRail
             jumpFromRopeRequested = false;
         }
 
+        /// <summary>脚下有没有可站的东西（给视觉层判断空中/落地）。</summary>
+        public bool IsGrounded => TryGetSupport(out RaycastHit _);
+
         private bool TryGetSupport(out RaycastHit hit)
         {
             hit = default;
