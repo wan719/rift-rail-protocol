@@ -40,6 +40,22 @@ namespace RiftRail
         private int shownCooldown = -1;
         private RunnerController.RunPhase? shownPhase;
 
+        private RectTransform hudLayout;
+        private Canvas hudCanvas;
+        private Text distanceValue;
+        private Text scoreValue;
+        private Image[] lifePips = new Image[0];
+        private GameObject hintPill;
+        private RectTransform hintRect;
+        private Text hintKey;
+        private Text hintText;
+        private Text bladeStatus;
+        private Text pulseStatus;
+        private Text pulseCount;
+        private Image[] pulseSegments = new Image[0];
+        private string shownHintKey;
+        private string shownHintText;
+
         private void Awake()
         {
             if (!Application.isPlaying)
@@ -52,6 +68,8 @@ namespace RiftRail
             RunnerScreenFlash.Create(GetComponentInParent<Canvas>());
             if (detailLabel == null)
                 return;
+
+            BuildRuntimeHud();
 
             GameObject clone = Instantiate(detailLabel.gameObject, detailLabel.transform.parent);
             clone.name = "Score Breakdown";
@@ -70,6 +88,7 @@ namespace RiftRail
             foreach (Transform child in transform)
                 elements.Add(child.gameObject);
             hudElements = elements.ToArray();
+            HideLegacyHud();
 
             if (distanceLabel != null && healthLabel == null)
             {
@@ -107,12 +126,11 @@ namespace RiftRail
                 barRect.anchoredPosition = new Vector2(0f, -28f);
             }
 
+            StyleEncounterPanel();
+
             var canvas = GetComponentInParent<Canvas>();
             if (canvas != null)
-            {
                 titleScreen = TitleScreen.Create(canvas, chineseFont);
-                BuildActionButtons(canvas.transform);
-            }
         }
 
         private static void ApplyChineseFont()
@@ -241,6 +259,386 @@ namespace RiftRail
             return circleSprite;
         }
 
+        private static void UseRect(RectTransform rect, Vector2 anchor, Vector2 pivot, Vector2 position, Vector2 size)
+        {
+            rect.anchorMin = anchor;
+            rect.anchorMax = anchor;
+            rect.pivot = pivot;
+            rect.anchoredPosition = position;
+            rect.sizeDelta = size;
+        }
+
+        /// <summary>按附图 A 搭一套新 HUD：左上距离+生命、右上得分、右下两张技能卡、场景提示条。</summary>
+        private void BuildRuntimeHud()
+        {
+            var canvas = GetComponentInParent<Canvas>();
+            if (canvas == null)
+                return;
+
+            hudCanvas = canvas;
+            Font font = chineseFont != null ? chineseFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            hudLayout = HudSkin.Root(transform, "HUD Layout");
+            hudLayout.anchorMin = Vector2.zero;
+            hudLayout.anchorMax = Vector2.one;
+            hudLayout.offsetMin = Vector2.zero;
+            hudLayout.offsetMax = Vector2.zero;
+
+            // ---- 左上：距离 / 生命 ----
+            Image distancePanel = HudSkin.Box(hudLayout, "Distance Panel", null, HudSkin.Charcoal);
+            UseRect(distancePanel.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(24f, -18f), new Vector2(250f, 80f));
+
+            Text distanceCaption = HudSkin.Label(distancePanel.transform, "Caption", font, 14, HudSkin.Muted);
+            UseRect(distanceCaption.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(18f, -10f), new Vector2(70f, 18f));
+            distanceCaption.text = "距离";
+
+            Image divider = HudSkin.Box(distancePanel.transform, "Divider", null, new Color(1f, 1f, 1f, 0.16f));
+            UseRect(divider.rectTransform, new Vector2(0f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(96f, -40f), new Vector2(1.4f, 48f));
+
+            distanceValue = HudSkin.Label(distancePanel.transform, "Distance Value", font, 38, HudSkin.Cream);
+            distanceValue.fontStyle = FontStyle.Bold;
+            UseRect(distanceValue.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(108f, -20f), new Vector2(100f, 50f));
+
+            Text distanceUnit = HudSkin.Label(distancePanel.transform, "Unit", font, 15, HudSkin.Muted);
+            UseRect(distanceUnit.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(182f, -46f), new Vector2(36f, 22f));
+            distanceUnit.text = "米";
+
+            lifePips = new Image[3];
+            for (int i = 0; i < lifePips.Length; i++)
+            {
+                Image pip = HudSkin.Box(distancePanel.transform, "Life " + (i + 1), HudSkin.Dot(), HudSkin.Amber);
+                UseRect(pip.rectTransform, new Vector2(0f, 1f), new Vector2(0.5f, 0.5f),
+                    new Vector2(25f + i * 19f, -60f), new Vector2(12f, 12f));
+                lifePips[i] = pip;
+            }
+
+            // ---- 右上：得分 ----
+            Image scorePanel = HudSkin.Box(hudLayout, "Score Panel", null, HudSkin.Charcoal);
+            UseRect(scorePanel.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-24f, -18f), new Vector2(272f, 62f));
+
+            Text scoreCaption = HudSkin.Label(scorePanel.transform, "Caption", font, 14, HudSkin.Muted);
+            UseRect(scoreCaption.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(18f, -9f), new Vector2(60f, 18f));
+            scoreCaption.text = "得分";
+
+            Image scoreDivider = HudSkin.Box(scorePanel.transform, "Divider", null, new Color(1f, 1f, 1f, 0.16f));
+            UseRect(scoreDivider.rectTransform, new Vector2(0f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(80f, -31f), new Vector2(1.4f, 42f));
+
+            scoreValue = HudSkin.Label(scorePanel.transform, "Score Value", font, 34, HudSkin.Cream, TextAnchor.MiddleRight);
+            scoreValue.fontStyle = FontStyle.Bold;
+            scoreValue.text = "0";
+            UseRect(scoreValue.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 0.5f),
+                new Vector2(-16f, -31f), new Vector2(178f, 42f));
+
+            // ---- 右下：两张技能卡 ----
+            BuildSkillCard(hudLayout, font, "Blade Card", new Vector2(-24f - 214f - 12f, 22f), "J", "回旋刃",
+                out bladeStatus, out _, out _);
+            BuildSkillCard(hudLayout, font, "Pulse Card", new Vector2(-24f, 22f), "K", "脉冲",
+                out pulseStatus, out _, out pulseSegments);
+            pulseCount = pulseStatus;
+
+            // ---- 场景提示条（默认不显示）----
+            if (!SceneHintsEnabled)
+                return;
+
+            Image pill = HudSkin.Box(hudLayout, "Hint", HudSkin.Pill(), new Color(0.055f, 0.065f, 0.08f, 0.92f));
+            hintPill = pill.gameObject;
+            hintRect = pill.rectTransform;
+            UseRect(hintRect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(200f, 44f));
+
+            Image keyBack = HudSkin.Box(pill.transform, "Key Back", HudSkin.Pill(), HudSkin.Amber);
+            UseRect(keyBack.rectTransform, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(44f, 0f), new Vector2(58f, 30f));
+            Image keyFace = HudSkin.Box(pill.transform, "Key Face", HudSkin.Pill(), new Color(0.07f, 0.08f, 0.095f, 1f));
+            UseRect(keyFace.rectTransform, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(44f, 0f), new Vector2(54f, 26f));
+
+            hintKey = HudSkin.Label(pill.transform, "Key", font, 15, HudSkin.Amber, TextAnchor.MiddleCenter);
+            hintKey.fontStyle = FontStyle.Bold;
+            UseRect(hintKey.rectTransform, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(44f, 0f), new Vector2(54f, 26f));
+
+            hintText = HudSkin.Label(pill.transform, "Text", font, 17, HudSkin.Cream);
+            UseRect(hintText.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(82f, 0f), new Vector2(112f, 30f));
+
+            hintPill.SetActive(false);
+        }
+
+        private static void BuildSkillCard(Transform parent, Font font, string name, Vector2 position, string key,
+            string label, out Text status, out Text count, out Image[] segments)
+        {
+            status = null;
+            count = null;
+            segments = new Image[0];
+
+            Image card = HudSkin.Box(parent, name, null, HudSkin.Charcoal);
+            UseRect(card.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 0f), position, new Vector2(214f, 74f));
+
+            Image keyFace = HudSkin.Box(card.transform, "Key", HudSkin.KeyCap(), new Color(0.16f, 0.175f, 0.20f, 1f));
+            UseRect(keyFace.rectTransform, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(34f, 0f), new Vector2(42f, 42f));
+
+            Text letter = HudSkin.Label(keyFace.transform, "Letter", font, 22, HudSkin.Cream, TextAnchor.MiddleCenter);
+            UseRect(letter.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(42f, 42f));
+            letter.fontStyle = FontStyle.Bold;
+            letter.text = key;
+
+            Text title = HudSkin.Label(card.transform, "Title", font, 16, HudSkin.Cream);
+            UseRect(title.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(64f, -9f), new Vector2(120f, 22f));
+            title.text = label;
+
+            status = HudSkin.Label(card.transform, "Status", font, 14, HudSkin.Amber);
+            UseRect(status.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(64f, -34f), new Vector2(70f, 20f));
+            status.text = "就绪";
+
+            count = status;
+            if (name != "Pulse Card")
+                return;
+
+            segments = new Image[6];
+            for (int i = 0; i < segments.Length; i++)
+            {
+                Image segment = HudSkin.Box(count.transform.parent, "Energy " + (i + 1), null, HudSkin.Track);
+                UseRect(segment.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                    new Vector2(124f + i * 15f, -32f), new Vector2(10f, 8f));
+                segments[i] = segment;
+            }
+        }
+
+        /// <summary>旧 HUD 的文字和圆形技能键全部下线，只保留结果页、Boss 条和新布局。</summary>
+        private static readonly Color SegmentOff = new Color(0.22f, 0.24f, 0.27f, 1f);
+
+        /// <summary>场景里的操作提示条。默认关闭：跑图时不弹提示。</summary>
+        private static readonly bool SceneHintsEnabled = false;
+
+        /// <summary>Boss / 飞行提示沿用原面板，换成同一套炭灰切角样式并挪到顶部中央。</summary>
+        private void StyleEncounterPanel()
+        {
+            if (encounterPanel == null)
+                return;
+
+            var rect = (RectTransform)encounterPanel.transform;
+            rect.anchorMin = new Vector2(0.5f, 1f);
+            rect.anchorMax = new Vector2(0.5f, 1f);
+            rect.pivot = new Vector2(0.5f, 1f);
+            rect.anchoredPosition = new Vector2(0f, -96f);
+            rect.sizeDelta = new Vector2(430f, 54f);
+
+            var background = encounterPanel.GetComponent<Image>();
+            if (background != null)
+            {
+                background.sprite = null;
+                background.type = Image.Type.Simple;
+                background.color = HudSkin.Charcoal;
+            }
+
+            if (encounterLabel != null)
+            {
+                encounterLabel.color = HudSkin.Cream;
+                encounterLabel.fontSize = 18;
+                encounterLabel.alignment = TextAnchor.MiddleCenter;
+                var labelRect = (RectTransform)encounterLabel.transform;
+                labelRect.anchorMin = new Vector2(0.5f, 1f);
+                labelRect.anchorMax = new Vector2(0.5f, 1f);
+                labelRect.pivot = new Vector2(0.5f, 1f);
+                labelRect.anchoredPosition = new Vector2(0f, -6f);
+                labelRect.sizeDelta = new Vector2(410f, 26f);
+            }
+
+            if (healthBar != null)
+            {
+                var barRect = (RectTransform)healthBar.transform;
+                barRect.anchorMin = new Vector2(0.5f, 1f);
+                barRect.anchorMax = new Vector2(0.5f, 1f);
+                barRect.pivot = new Vector2(0.5f, 1f);
+                barRect.anchoredPosition = new Vector2(0f, -36f);
+                barRect.sizeDelta = new Vector2(330f, 7f);
+            }
+
+            if (healthFill != null)
+                healthFill.GetComponent<Image>().color = HudSkin.Amber;
+        }
+
+        private void HideLegacyHud()
+        {
+            foreach (Transform child in transform)
+            {
+                if (child == null || child == hudLayout)
+                    continue;
+                if (resultPanel != null && child.gameObject == resultPanel)
+                    continue;
+                if (encounterPanel != null && child.gameObject == encounterPanel)
+                    continue;
+                child.gameObject.SetActive(false);
+            }
+
+            if (bladeButton != null)
+                bladeButton.gameObject.SetActive(false);
+            if (pulseButton != null)
+                pulseButton.gameObject.SetActive(false);
+        }
+
+        private void UpdateStatusHud()
+        {
+            if (runner == null || distanceValue == null)
+                return;
+
+            int distance = runner.Distance;
+            if (distance != shownDistance)
+            {
+                shownDistance = distance;
+                distanceValue.text = distance.ToString("000");
+            }
+
+            int health = runner.Health;
+            if (health == shownHealth)
+                return;
+
+            shownHealth = health;
+            int max = Mathf.Max(1, runner.MaxHealth);
+            for (int i = 0; i < lifePips.Length; i++)
+            {
+                bool exists = i < max;
+                lifePips[i].gameObject.SetActive(exists);
+                if (!exists)
+                    continue;
+
+                bool alive = i < health;
+                lifePips[i].sprite = alive ? HudSkin.Dot() : HudSkin.Ring();
+                lifePips[i].color = alive ? HudSkin.Amber : new Color(0.95f, 0.71f, 0.26f, 0.6f);
+            }
+        }
+
+        private void UpdateScoreHud()
+        {
+            if (encounter == null || scoreValue == null)
+                return;
+
+            long score = encounter.Score;
+            if (score == shownScore && scoreValue.text.Length > 0)
+                return;
+
+            shownScore = score;
+            scoreValue.text = score.ToString("N0");
+        }
+
+        /// <summary>按当前路段/绳侧选一条提示，贴在障碍正上方的空白处。</summary>
+        private void UpdateHintPill()
+        {
+            if (hintPill == null)
+                return;
+
+            string key = null;
+            string label = null;
+            float worldX = float.NaN;
+            float worldY = 2.4f;
+
+            bool gameplay = runner != null && runner.Phase == RunnerController.RunPhase.Running
+                && encounter != null && !encounter.Incoming
+                && (encounter.State == RailBossEncounter.EncounterState.Waiting
+                    || encounter.State == RailBossEncounter.EncounterState.Resumed);
+
+            if (gameplay && runner.IsOnRope)
+            {
+                if (runner.RopeUnderBlend > 0.5f)
+                {
+                    key = "W";
+                    label = "翻回绳上";
+                    worldX = runner.TrackX + 2.2f;
+                    worldY = 2.6f;
+                }
+                else
+                {
+                    key = "S";
+                    label = "翻到绳下";
+                    worldX = runner.TrackX + 2.6f;
+                    worldY = 2.6f;
+                }
+            }
+            else if (gameplay && endlessTrack != null
+                && endlessTrack.TryGetSegmentAt(runner.TrackX, out EndlessTrack.Segment segment, out float localX))
+            {
+                float startX = runner.TrackX - localX;
+                switch (segment)
+                {
+                    case EndlessTrack.Segment.Gap:
+                    case EndlessTrack.Segment.GapPickup:
+                        if (localX > 1.5f && localX < 10.2f)
+                        {
+                            key = "空格";
+                            label = "跳过断轨";
+                            worldX = startX + 11.25f;
+                        }
+                        break;
+                    case EndlessTrack.Segment.HangingSpikes:
+                        if (localX > 3.5f && localX < 10.4f)
+                        {
+                            key = "S";
+                            label = "滑过悬刺";
+                            worldX = startX + 12f;
+                        }
+                        break;
+                    case EndlessTrack.Segment.Combo:
+                        if (localX < 5.2f)
+                        {
+                            key = "空格";
+                            label = "跳过地刺";
+                            worldX = startX + 7f;
+                        }
+                        else if (localX > 12.4f && localX < 19.5f)
+                        {
+                            key = "S";
+                            label = "滑过悬刺";
+                            worldX = startX + 17f;
+                        }
+                        break;
+                    case EndlessTrack.Segment.Rope:
+                        if (localX > 0.3f && localX < 3.6f)
+                        {
+                            key = "空格";
+                            label = "跳上绳索";
+                            worldX = startX + 3f;
+                        }
+                        break;
+                }
+            }
+
+            bool show = key != null;
+            hintPill.SetActive(show);
+            if (!show)
+            {
+                shownHintKey = null;
+                shownHintText = null;
+                return;
+            }
+
+            if (key != shownHintKey || label != shownHintText)
+            {
+                shownHintKey = key;
+                shownHintText = label;
+                hintKey.text = key;
+                hintText.text = label;
+            }
+
+            Camera view = Camera.main;
+            if (view == null || hudCanvas == null || float.IsNaN(worldX))
+                return;
+
+            Vector3 screen = view.WorldToScreenPoint(new Vector3(worldX, worldY, 0f));
+            var canvasRect = (RectTransform)hudCanvas.transform;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out Vector2 local))
+                return;
+
+            float halfWidth = canvasRect.rect.width * 0.5f;
+            float halfHeight = canvasRect.rect.height * 0.5f;
+            float x = Mathf.Clamp(local.x, -halfWidth + 180f, halfWidth - 180f);
+            float y = Mathf.Clamp(local.y + 40f, -halfHeight + 140f, halfHeight - 120f);
+            hintRect.anchoredPosition = new Vector2(x, y);
+        }
+
         private void UpdateCombat()
         {
             if (combat == null)
@@ -253,26 +651,23 @@ namespace RiftRail
 
             shownEnergy = energy;
             shownCooldown = cooldown;
-            string blade = cooldown == 0 ? "就绪" : $"{cooldown / 10f:0.0} 秒";
-            string pulse = energy == RunnerCombat.EnergyCapacity ? "就绪" : $"{energy}/{RunnerCombat.EnergyCapacity}";
-            combatLabel.text = $"J  回旋刃 {blade}    /    K  脉冲 {pulse}";
 
-            if (bladeCooldownText != null)
+            bool bladeReady = cooldown == 0;
+            if (bladeStatus != null)
             {
-                bladeCooldownText.text = cooldown == 0 ? "就绪" : $"{cooldown / 10f:0.0}s";
-                bladeCooldownText.color = cooldown == 0
-                    ? new Color(0.62f, 0.92f, 0.72f)
-                    : new Color(0.95f, 0.72f, 0.35f);
+                bladeStatus.text = bladeReady ? "就绪" : $"{cooldown / 10f:0.0}s";
+                bladeStatus.color = bladeReady ? HudSkin.Amber : HudSkin.Muted;
             }
 
-            if (pulseCooldownText != null)
+            bool pulseReady = energy >= RunnerCombat.EnergyCapacity;
+            if (pulseStatus != null)
             {
-                bool ready = energy == RunnerCombat.EnergyCapacity;
-                pulseCooldownText.text = ready ? "就绪" : $"{energy}/{RunnerCombat.EnergyCapacity}";
-                pulseCooldownText.color = ready
-                    ? new Color(0.62f, 0.92f, 0.72f)
-                    : new Color(0.95f, 0.72f, 0.35f);
+                pulseStatus.text = pulseReady ? "就绪" : $"{energy}/{RunnerCombat.EnergyCapacity}";
+                pulseStatus.color = pulseReady ? HudSkin.Amber : HudSkin.Cream;
             }
+
+            for (int i = 0; i < pulseSegments.Length; i++)
+                pulseSegments[i].color = i < energy ? HudSkin.Cyan : SegmentOff;
         }
 
         private void OnEnable()
@@ -286,45 +681,17 @@ namespace RiftRail
             if (encounter == null)
                 return;
 
-            long score = encounter.Score;
-            if (score != shownScore)
-            {
-                shownScore = score;
-                scoreLabel.text = $"得分   {score:N0}";
-            }
-
             bool incoming = encounter.Incoming;
             bool fighting = encounter.State == RailBossEncounter.EncounterState.Boss;
             bool flying = encounter.State == RailBossEncounter.EncounterState.Flight;
 
-            string tutorial = null;
-            if (!incoming && !fighting && !flying && runner != null && runner.Phase == RunnerController.RunPhase.Running)
-            {
-                int distance = runner.Distance;
-                if (runner.IsOnRope)
-                    tutorial = "绳索   /   <color=#FFB454>S 下绳，W/空格 跳下</color>";
-                else if (distance >= 24 && distance < 38)
-                    tutorial = "断轨   /   <color=#FFB454>按 空格 跳过</color>";
-                else if (distance >= 48 && distance < 62)
-                    tutorial = "地刺   /   <color=#FFB454>按 空格 跳过</color>";
-                else if (distance >= 72 && distance < 84)
-                    tutorial = "刺坑   /   <color=#FFB454>空格 跳过，跳上绳会自动吸附</color>";
-                else if (distance >= 100 && distance < 116)
-                    tutorial = "悬刺   /   <color=#FFB454>按 S 滑铲</color>";
-                else if (distance >= 120 && distance < 136)
-                    tutorial = "电芯   /   <color=#FFB454>拾取 6 枚充能 K 脉冲</color>";
-            }
-
-            encounterPanel.SetActive(incoming || fighting || flying || tutorial != null);
+            // 普通跑图的提示交给场景里的提示条，这里只管 Boss / 飞行的状态。
+            encounterPanel.SetActive(incoming || fighting || flying);
             healthBar.SetActive(fighting);
-            if (tutorial != null)
-            {
-                encounterLabel.text = tutorial;
-            }
-            else if (incoming)
+            if (incoming)
             {
                 encounterLabel.text =
-                    $"前方向导守卫   {encounter.BossIndex + 1}/{encounter.BossCount}   /   <color=#FFB454>准备跳跃</color>";
+                    $"前方向导守卫   {encounter.BossIndex + 1}/{encounter.BossCount}   /   <color=#F2B243>准备跳跃</color>";
             }
             else if (fighting)
             {
@@ -333,16 +700,16 @@ namespace RiftRail
                 string action = encounter.AttacksLow ? "按 空格 跳跃" : "按 S 滑铲";
                 if (encounter.IntroActive)
                     encounterLabel.text =
-                        $"<color=#FFB454>{attack}来袭</color>   /   {action}";
+                        $"<color=#F2B243>{attack}来袭</color>   /   {action}";
                 else if (encounter.WeakPointOpen)
                     encounterLabel.text =
-                        "<color=#8CFFB0>弱点开启</color>   /   J  回旋刃";
+                        "<color=#5CD9E0>弱点开启</color>   /   J  回旋刃";
                 else if (encounter.WarningRemaining > 0f)
                     encounterLabel.text =
-                        $"<color=#FFB454>{attack}</color>   {encounter.WarningRemaining:0.0} 秒   /   {action}";
+                        $"<color=#F2B243>{attack}</color>   {encounter.WarningRemaining:0.0} 秒   /   {action}";
                 else
                     encounterLabel.text =
-                        $"<color=#FFB454>{attack}</color>   /   {action}";
+                        $"<color=#F2B243>{attack}</color>   /   {action}";
             }
             else if (flying)
             {
@@ -358,26 +725,11 @@ namespace RiftRail
 
             UpdateCombat();
             UpdateEncounter();
+            UpdateStatusHud();
+            UpdateScoreHud();
+            if (SceneHintsEnabled)
+                UpdateHintPill();
             int distance = runner.Distance;
-            if (distance != shownDistance)
-            {
-                shownDistance = distance;
-                distanceLabel.text = $"距离   {distance:000} 米";
-            }
-
-            if (healthLabel != null)
-            {
-                int health = runner.Health;
-                if (health != shownHealth)
-                {
-                    shownHealth = health;
-                    int max = Mathf.Max(1, runner.MaxHealth);
-                    var pips = new System.Text.StringBuilder("生命   ");
-                    for (int i = 0; i < max; i++)
-                        pips.Append(i < health ? "●" : "○").Append(' ');
-                    healthLabel.text = pips.ToString().TrimEnd();
-                }
-            }
 
             var phase = runner.Phase;
 
@@ -472,14 +824,8 @@ namespace RiftRail
                 return;
 
             hudVisible = visible;
-            foreach (GameObject element in hudElements)
-                if (element != null)
-                    element.SetActive(visible);
-
-            if (bladeButton != null)
-                bladeButton.gameObject.SetActive(visible);
-            if (pulseButton != null)
-                pulseButton.gameObject.SetActive(visible);
+            if (hudLayout != null)
+                hudLayout.gameObject.SetActive(visible);
 
             if (visible && resultPanel != null)
                 resultPanel.SetActive(runner != null
