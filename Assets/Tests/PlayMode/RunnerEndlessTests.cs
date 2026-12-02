@@ -75,7 +75,7 @@ public class RunnerEndlessTests
         yield return Tap(Key.R);
         yield return Tap(Key.Enter);
 
-        string[] expected = { "Straight", "Gap", "Spikes", "Rope", "HangingSpikes", "CoinLine", "Straight" };
+        string[] expected = { "Start", "HangingSpikes", "Gap", "Rope", "Pickups", "Combo", "Straight" };
         for (int index = 0; index < expected.Length; index++)
         {
             float start = index * 24f;
@@ -94,28 +94,29 @@ public class RunnerEndlessTests
     [UnityTest]
     public IEnumerator GapMustBeJumped()
     {
-        yield return Tap(Key.Enter);
-        yield return Reach(32.6f);
+        // 断轨在 48–72 米段（缺口 58–60.5），先越过 24–48 米的悬刺段再测。
+        yield return StartAt(48f);
+        yield return Reach(56.6f);
         yield return WaitFor(() => runner.isKinematic);
         Assert.That(FailureOfRunner(), Is.EqualTo("掉下轨道"));
 
         yield return Tap(Key.R);
-        yield return Tap(Key.Enter);
-        yield return JumpOver(35.25f);
-        yield return Reach(39f);
+        yield return StartAt(48f);
+        yield return JumpOver(59.25f);
+        yield return Reach(63.5f);
         Assert.That(runner.isKinematic, Is.False);
     }
 
     [UnityTest]
     public IEnumerator SpikesMustBeJumped()
     {
-        yield return StartAt(48f);
-        yield return JumpOver(60f);
-        yield return Reach(65f);
+        yield return StartAt(120f);
+        yield return JumpOver(127f);
+        yield return Reach(131f);
         Assert.That(runner.isKinematic, Is.False);
 
         yield return Tap(Key.R);
-        yield return StartAt(48f);
+        yield return StartAt(120f);
         yield return WaitFor(() => runner.isKinematic);
         Assert.That(FailureOfRunner(), Is.EqualTo("撞上地刺"));
     }
@@ -151,21 +152,19 @@ public class RunnerEndlessTests
     public IEnumerator CoinArcRewardsDoubleJumpAndAddsScore()
     {
         Component boss = GetBoss();
-        yield return StartAt(112f);
-        yield return Reach(118f);
-
-        yield return Reach(123f);
+        yield return StartAt(96f);
+        yield return Reach(102f);
         yield return Tap(Key.Space);
-        yield return Reach(140f);
+        yield return Reach(116f);
         int singleScore = CombatValue<int>(boss, "PickupScore");
 
         yield return Tap(Key.R);
-        yield return StartAt(112f);
-        yield return Reach(123f);
+        yield return StartAt(96f);
+        yield return Reach(104f);
         yield return Tap(Key.Space);
         yield return WaitFor(() => runner.position.y > 2.1f);
         yield return Tap(Key.Space);
-        yield return Reach(140f);
+        yield return Reach(116f);
         int doubleScore = CombatValue<int>(boss, "PickupScore");
 
         Assert.That(doubleScore, Is.GreaterThan(singleScore),
@@ -175,27 +174,34 @@ public class RunnerEndlessTests
     }
 
     [UnityTest]
-    public IEnumerator RopeCatchesTheRunnerMidAirAndCarriesItOverSpikes()
+    public IEnumerator RopeFlipsToTheUnderSideAndBack()
     {
         Component controller = runner.GetComponent("RunnerController");
-        yield return StartAt(72f);
-        yield return Reach(76f);
+        yield return StartAt(70f);
+        yield return Reach(72.2f);
         yield return Tap(Key.Space);
 
-        // As in NMD3, jumping into the cable attaches it; no extra key needed.
+        // 从上方落到绳面：自动挂到绳上侧。
         yield return WaitFor(() => CombatValue<bool>(controller, "IsOnRope") || runner.isKinematic);
-        Assert.That(runner.isKinematic, Is.False, "The rope grab should not stop the run.");
+        Assert.That(runner.isKinematic, Is.False, "跳上绳索不应该中断跑动。");
         Assert.That(CombatValue<bool>(controller, "IsOnRope"), Is.True,
-            "Jumping into the rope should attach automatically.");
-        Assert.That(runner.position.y, Is.GreaterThan(2.2f));
+            "从上方落到绳面应自动挂到绳上侧。");
 
-        yield return Reach(84.5f);
-        Assert.That(runner.isKinematic, Is.False, "The rope should carry the runner over the spikes.");
-        yield return Reach(88f);
+        // 绳上障碍在 82 米，先按 S 翻到绳下侧。
+        yield return Reach(78f);
         yield return Tap(Key.S);
-        yield return WaitFor(() => !CombatValue<bool>(controller, "IsOnRope"));
-        yield return Reach(94f);
-        Assert.That(runner.isKinematic, Is.False, "Dropping from the rope should land on the ground.");
+        yield return WaitFor(() => CombatValue<bool>(controller, "IsUnderRope"));
+        Assert.That(CombatValue<bool>(controller, "IsOnRope"), Is.True);
+
+        // 绳下障碍在 88 米，按 W 翻回绳上侧。
+        yield return Reach(85.2f);
+        yield return Tap(Key.W);
+        yield return WaitFor(() => !CombatValue<bool>(controller, "IsUnderRope"));
+
+        // 绳端 94 米自动脱离，落到 93 米起的箱梁上。
+        yield return Reach(95.2f);
+        Assert.That(runner.isKinematic, Is.False, "绳端脱离后应落到箱梁上。");
+        Assert.That(CombatValue<bool>(controller, "IsOnRope"), Is.False);
     }
 
     [UnityTest]
@@ -222,8 +228,8 @@ public class RunnerEndlessTests
     public IEnumerator BladeKillsAMobAndAddsMobScore()
     {
         Component boss = GetBoss();
-        yield return StartAt(121f);
-        yield return Reach(123f);
+        yield return StartAt(96f);
+        yield return Reach(98.5f);
         yield return Tap(Key.J);
         yield return WaitFor(() => CombatValue<int>(boss, "MobScore") > 0 || runner.isKinematic);
         Assert.That(runner.isKinematic, Is.False, "The mob should not stop the run.");
@@ -235,19 +241,19 @@ public class RunnerEndlessTests
     {
         Component controller = runner.GetComponent("RunnerController");
         var capsule = runner.GetComponent<CapsuleCollider>();
-        yield return StartAt(96f);
-        yield return Reach(105.6f);
+        yield return StartAt(24f);
+        yield return Reach(33.6f);
         yield return Tap(Key.S);
         Assert.That(CombatValue<bool>(controller, "IsSliding"), Is.True);
         Assert.That(capsule.height, Is.LessThan(1f));
-        yield return Reach(111.5f);
+        yield return Reach(38.5f);
         Assert.That(runner.isKinematic, Is.False);
         Assert.That(CombatValue<bool>(controller, "IsSliding"), Is.False);
         Assert.That(capsule.height, Is.EqualTo(1.6f).Within(0.01f));
 
         yield return Tap(Key.R);
-        yield return StartAt(96f);
-        yield return Reach(106.4f);
+        yield return StartAt(24f);
+        yield return Reach(34.4f);
         yield return WaitFor(() => runner.isKinematic);
         Assert.That(FailureOfRunner(), Is.EqualTo("撞上悬刺"));
     }
@@ -355,8 +361,8 @@ public class RunnerEndlessTests
     {
         Component boss = GetBoss();
         Component combat = GetCombat();
-        yield return StartAt(121f);
-        yield return Reach(135.5f);
+        yield return StartAt(96f);
+        yield return Reach(112f);
         Assert.That(CombatValue<int>(combat, "Energy"), Is.EqualTo(6));
 
         runner.position = new Vector3(169f, runner.position.y, 0f);
@@ -396,15 +402,19 @@ public class RunnerEndlessTests
     [UnityTest]
     public IEnumerator FailurePersistsBestAndRestartRebuildsOpening()
     {
+        yield return null;
+        yield return null;
         AssertReady();
         yield return Tap(Key.Enter);
-        yield return Reach(32.6f);
+        yield return Reach(56.6f);
         yield return WaitFor(() => runner.isKinematic);
         int distance = Mathf.FloorToInt(runner.position.x - 2f);
         Assert.That(distance, Is.GreaterThan(0));
         Assert.That(PlayerPrefs.GetInt(BestKey), Is.EqualTo(distance));
 
         yield return Tap(Key.R);
+        yield return null;
+        yield return null;
         AssertReady();
         yield return SceneManager.LoadSceneAsync("Arena");
         FindSceneObjects();
@@ -451,6 +461,16 @@ public class RunnerEndlessTests
         yield return WaitFor(() => BossState(boss) == "Flight");
         yield return WaitFor(() => BossState(boss) == "Resumed");
         yield return RunPast300();
+        foreach (Transform instance in segments)
+        {
+            if (!instance.gameObject.activeSelf)
+                continue;
+            int id = instance.gameObject.GetInstanceID();
+            if (placements.TryGetValue(id, out float oldX) && Mathf.Abs(instance.position.x - oldX) > 0.1f)
+                reused = true;
+            placements[id] = instance.position.x;
+        }
+
         Assert.That(runner.linearVelocity.x, Is.EqualTo(6f).Within(0.1f));
         Assert.That(reused, Is.True, "The pool never reused a discarded segment.");
         Assert.That(PlayerPrefs.HasKey(BestKey), Is.False);
@@ -535,24 +555,39 @@ public class RunnerEndlessTests
 
     private IEnumerator PassSegment(string kind, float start)
     {
+        Component controller = runner.GetComponent("RunnerController");
         switch (kind)
         {
             case "Gap":
+            case "GapPickup":
                 yield return JumpOver(start + 11.25f);
                 break;
-            case "Spikes":
-                yield return JumpOver(start + 12f);
-                break;
-            case "Rope":
-                yield return JumpOver(start + 12f);
+            case "Combo":
+                yield return JumpOver(start + 7f);
+                if (runner.position.x < start + 15.4f)
+                {
+                    yield return Reach(start + 14.6f);
+                    yield return Tap(Key.S);
+                }
+                yield return Reach(start + 21f);
                 break;
             case "HangingSpikes":
-                if (runner.position.x < start + 10.2f)
+                if (runner.position.x < start + 9.9f)
                 {
                     yield return Reach(start + 9.6f);
                     yield return Tap(Key.S);
                 }
-                yield return Reach(start + 14f);
+                yield return Reach(start + 16f);
+                break;
+            case "Rope":
+                yield return Reach(start + 1.5f);
+                yield return Tap(Key.Space);
+                yield return WaitFor(() => CombatValue<bool>(controller, "IsOnRope") || runner.isKinematic);
+                yield return Reach(start + 7.1f);
+                yield return Tap(Key.S);
+                yield return Reach(start + 12.4f);
+                yield return Tap(Key.W);
+                yield return Reach(start + 23.4f);
                 break;
         }
     }
@@ -676,9 +711,9 @@ public class RunnerEndlessTests
             if (item.gameObject.activeSelf)
                 opening[Mathf.RoundToInt(item.position.x)] = item.name;
         Assert.That(opening.Count, Is.EqualTo(3));
-        Assert.That(opening[0], Is.EqualTo("Straight"));
-        Assert.That(opening[24], Is.EqualTo("Gap"));
-        Assert.That(opening[48], Is.EqualTo("Spikes"));
+        Assert.That(opening[0], Is.EqualTo("Start"));
+        Assert.That(opening[24], Is.EqualTo("HangingSpikes"));
+        Assert.That(opening[48], Is.EqualTo("Gap"));
     }
 
     private IEnumerator Reach(float x)
