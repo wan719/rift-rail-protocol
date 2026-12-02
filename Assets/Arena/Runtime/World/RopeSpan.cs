@@ -23,6 +23,47 @@ namespace RiftRail
 
         public bool ContainsX(float worldX) => worldX >= StartX - 0.05f && worldX <= EndX + 0.05f;
 
+        private struct Blocker
+        {
+            public float LocalX;
+            public bool BlocksTop;
+            public bool BlocksUnder;
+            public string Failure;
+        }
+
+        private readonly List<Blocker> blockers = new();
+
+        /// <summary>挂一个绳子上的障碍：只有站在被挡住的那一侧才会吃到。</summary>
+        public void AddBlocker(float localX, bool blocksTop, bool blocksUnder, string failure)
+        {
+            blockers.Add(new Blocker { LocalX = localX, BlocksTop = blocksTop, BlocksUnder = blocksUnder, Failure = failure });
+        }
+
+        /// <summary>按当前位置和所在侧判定障碍。走逻辑判定，不依赖触发器的接触回调。</summary>
+        public bool TryHitBlocker(float worldX, bool under, out string failure)
+        {
+            foreach (Blocker blocker in blockers)
+            {
+                float x = transform.position.x + blocker.LocalX;
+                if (Mathf.Abs(worldX - x) > 0.55f)
+                    continue;
+                if (under ? !blocker.BlocksUnder : !blocker.BlocksTop)
+                    continue;
+
+                failure = blocker.Failure;
+                return true;
+            }
+
+            failure = null;
+            return false;
+        }
+
+        /// <summary>站在绳上侧时身体中心的高度（脚踩绳面）。</summary>
+        public float StandYAbove(float capsuleHeight) => surfaceY + capsuleHeight * 0.5f;
+
+        /// <summary>倒挂在绳下侧时身体中心的高度（头顶贴绳面）。</summary>
+        public float StandYUnder(float capsuleHeight) => surfaceY - capsuleHeight * 0.5f;
+
         private void OnEnable()
         {
             if (!Active.Contains(this))

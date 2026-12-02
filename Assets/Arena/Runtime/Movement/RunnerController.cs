@@ -47,6 +47,7 @@ namespace RiftRail
         private bool sliding;
         private bool slideRequested;
         private float slideEndsAt;
+        private float slideStartedAt;
         private float slideRequestDeadline;
         private float standingHeight;
         private Vector3 standingCenter;
@@ -62,6 +63,11 @@ namespace RiftRail
         private bool dropFromRopeRequested;
         private bool jumpFromRopeRequested;
         private float ropeCooldownUntil;
+        private bool ropeUnder;
+        private bool ropeFlipActive;
+        private float ropeFlipElapsed;
+        private bool ropeFlipToUnder;
+        private const float RopeFlipDuration = 0.12f;
         private float invulnerableUntil;
 
         public event Action<RunPhase> PhaseChanged;
@@ -70,7 +76,37 @@ namespace RiftRail
         public string Failure { get; private set; }
         public bool IsFlying { get; private set; }
         public bool IsSliding => sliding;
+
+        /// <summary>本次滑铲已经持续多久（秒），没在滑铲时是 0。</summary>
+        public float SlideElapsed => sliding ? Mathf.Clamp(Time.time - slideStartedAt, 0f, slideDuration) : 0f;
+
+        /// <summary>离滑铲结束还剩多久（秒），没在滑铲时是 0。视觉用它提前收势。</summary>
+        public float SlideTimeRemaining => sliding ? Mathf.Max(0f, slideEndsAt - Time.time) : 0f;
         public bool IsOnRope => rope != null;
+
+        /// <summary>是否倒挂在绳索下侧（含翻面过程中）。</summary>
+        public bool IsUnderRope => rope != null && ropeUnder;
+
+        /// <summary>翻面进度 0..1，没在翻面时是 0。视觉用它做 180° 转身。</summary>
+        public float RopeFlipProgress => ropeFlipActive
+            ? Mathf.Clamp01(ropeFlipElapsed / RopeFlipDuration)
+            : 0f;
+
+        /// <summary>下侧程度 0（绳上）..1（绳下），翻面时平滑过渡，供视觉判断倒挂。</summary>
+        public float RopeUnderBlend
+        {
+            get
+            {
+                if (rope == null)
+                    return 0f;
+                if (!ropeFlipActive)
+                    return ropeUnder ? 1f : 0f;
+
+                float from = ropeUnder ? 1f : 0f;
+                float to = ropeFlipToUnder ? 1f : 0f;
+                return Mathf.Lerp(from, to, Mathf.SmoothStep(0f, 1f, RopeFlipProgress));
+            }
+        }
         public float RunSpeed => runSpeed;
         public float TrackY => body.position.y;
         public float TrackX => body.position.x;
@@ -179,7 +215,8 @@ namespace RiftRail
 
             if (rope != null)
             {
-                jumpFromRopeRequested = true;
+                if (!ropeFlipActive)
+                    jumpFromRopeRequested = true;
                 return;
             }
 
@@ -204,7 +241,9 @@ namespace RiftRail
 
             if (rope != null)
             {
-                dropFromRopeRequested = true;
+                // 绳上按 S：翻到绳下侧躲开绳上障碍；已经在绳下就不再翻。
+                if (!ropeFlipActive && !ropeUnder)
+                    BeginRopeFlip(true);
                 return;
             }
 
@@ -228,7 +267,9 @@ namespace RiftRail
 
             if (rope != null)
             {
-                jumpFromRopeRequested = true;
+                // 绳下按 W：翻回绳上侧，躲开绳下障碍。
+                if (!ropeFlipActive && ropeUnder)
+                    BeginRopeFlip(false);
                 return;
             }
 
@@ -249,6 +290,8 @@ namespace RiftRail
             slideEndsAt = 0f;
             slideRequestDeadline = 0f;
             rope = null;
+            ropeUnder = false;
+            ropeFlipActive = false;
             ropeCatchArmedUntil = float.NegativeInfinity;
             ropeCatchRequestedUntil = float.NegativeInfinity;
             fastFallRequested = false;
@@ -433,8 +476,8 @@ namespace RiftRail
 
         private bool TryGrabRope()
         {
-            // 照 NMD3 的读法：跳到绳面高度就自动吸附，不再要求「先 S 再 W」。
-            if (Time.time < ropeCooldownUntil)
+            // 只有「从上方落到绳面」才自动挂上绳上侧；从下面穿过、刚离绳都不会被吸回去。
+            if (Time.time < ropeCooldownUntil || ropeFlipActive || body.linearVelocity.y > 0.2f)
                 return false;
 
             float footY = body.position.y - capsule.height * 0.5f;
@@ -443,10 +486,12 @@ namespace RiftRail
                 if (candidate == null || !candidate.ContainsX(body.position.x))
                     continue;
 
-                if (footY < candidate.SurfaceY - 0.55f || footY > candidate.SurfaceY + 0.55f)
+                if (footY > candidate.SurfaceY + 0.50f || footY < candidate.SurfaceY - 0.15f)
                     continue;
 
                 rope = candidate;
+                ropeUnder = false;
+                ropeFlipActive = false;
                 sliding = false;
                 slideRequested = false;
                 RestoreStandingShape();
@@ -468,16 +513,60 @@ namespace RiftRail
             return false;
         }
 
+        private void BeginRopeFlip(bool toUnder)
+        {
+            if (rope == null || ropeFlipActive)
+                return;
+
+            ropeFlipActive = true;
+            ropeFlipElapsed = 0f;
+            ropeFlipToUnder = toUnder;
+            ropeCatchArmedUntil = float.NegativeInfinity;
+            ropeCatchRequestedUntil = float.NegativeInfinity;
+        }
+
         private void AdvanceRope()
         {
             if (rope == null)
                 return;
 
+            float step = Time.fixedDeltaTime;
+
+            // 翻面 0.12 秒：继续向前，身体在绳上/绳下两个高度之间过渡，碰撞照常判定。
+            if (ropeFlipActive)
+            {
+                ropeFlipElapsed += step;
+                float t = Mathf.Clamp01(ropeFlipElapsed / RopeFlipDuration);
+                float eased = Mathf.SmoothStep(0f, 1f, t);
+                float from = ropeUnder ? rope.StandYUnder(capsule.height) : rope.StandYAbove(capsule.height);
+                float to = ropeFlipToUnder ? rope.StandYUnder(capsule.height) : rope.StandYAbove(capsule.height);
+                float flipX = body.position.x + runSpeed * step;
+
+                if (!rope.ContainsX(flipX))
+                {
+                    ropeFlipActive = false;
+                    LeaveRope(0f);
+                    return;
+                }
+
+                body.MovePosition(new Vector3(flipX, Mathf.Lerp(from, to, eased), 0f));
+                CheckRopeBlockers(flipX);
+                if (t >= 1f)
+                {
+                    ropeFlipActive = false;
+                    ropeUnder = ropeFlipToUnder;
+                }
+                return;
+            }
+
             if (jumpFromRopeRequested)
             {
                 jumpFromRopeRequested = false;
-                LeaveRope(jumpSpeed);
-                RunnerFeedback.Jump();
+                // 绳上侧按空格跳离；绳下侧按空格松手下落。
+                bool dangling = ropeUnder;
+                LeaveRope(dangling ? -1.5f : jumpSpeed);
+                if (!dangling)
+                    RunnerFeedback.Jump();
                 return;
             }
 
@@ -496,14 +585,28 @@ namespace RiftRail
             }
 
             body.MovePosition(new Vector3(x, RopeStandY(rope), 0f));
+            CheckRopeBlockers(x);
         }
 
-        private float RopeStandY(RopeSpan span) => span.SurfaceY + capsule.height * 0.5f;
+        /// <summary>绳子两侧各有一个障碍：站错侧就会吃伤害。</summary>
+        private void CheckRopeBlockers(float x)
+        {
+            if (rope == null)
+                return;
+            if (rope.TryHitBlocker(x, ropeUnder, out string failure))
+                TakeHit(failure);
+        }
+
+        private float RopeStandY(RopeSpan span) => ropeUnder
+            ? span.StandYUnder(capsule.height)
+            : span.StandYAbove(capsule.height);
 
         private void LeaveRope(float verticalSpeed)
         {
             ropeCooldownUntil = Time.time + 0.4f;
             rope = null;
+            ropeUnder = false;
+            ropeFlipActive = false;
             body.linearVelocity = new Vector3(runSpeed, verticalSpeed, 0f);
             airJumpsUsed = 0;
             airJumpDeadline = float.NegativeInfinity;
@@ -538,6 +641,7 @@ namespace RiftRail
         {
             sliding = true;
             slideRequested = false;
+            slideStartedAt = Time.time;
             slideEndsAt = Time.time + slideDuration;
             ropeCatchArmedUntil = float.NegativeInfinity;
             ropeCatchRequestedUntil = float.NegativeInfinity;
@@ -589,11 +693,12 @@ namespace RiftRail
 
             if (sliding)
             {
+                // 姿态（后仰、下沉、收腿）全部交给 RunnerVisual；这里只留一点贴地摩擦的抖动，
+                // 不再整体旋转/压扁，避免和关节姿势叠成翻倒、变扁或穿轨。
                 runCycle += dt * 12f;
-                float skid = Mathf.Sin(runCycle) * 0.015f;
-                visuals.SetLocalPositionAndRotation(new Vector3(0f, skid, 0f), Quaternion.Euler(0f, 0f, -76f));
-                visuals.localScale = new Vector3(visualBaseScale.x * 1.35f,
-                    visualBaseScale.y * 0.34f, visualBaseScale.z);
+                float skid = Mathf.Sin(runCycle) * 0.008f;
+                visuals.SetLocalPositionAndRotation(new Vector3(skid, 0f, 0f), Quaternion.identity);
+                visuals.localScale = visualBaseScale;
                 return;
             }
 
@@ -617,7 +722,8 @@ namespace RiftRail
 
         private void OnTriggerEnter(Collider other)
         {
-            if (Phase != RunPhase.Running || IsFlying || rope != null)
+            // 绳上/绳下也要吃碰撞：双面绳索两侧各有一个障碍。
+            if (Phase != RunPhase.Running || IsFlying)
                 return;
 
             if (other == goal)

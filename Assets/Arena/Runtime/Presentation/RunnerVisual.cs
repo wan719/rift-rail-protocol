@@ -23,6 +23,15 @@ namespace RiftRail
         private float cycle;
         private float lean;
         private float bob;
+        private float slideBlend;
+        private float slideTime;
+
+        // 滑铲：入铲 0.07 秒、收势 0.10 秒；整体后仰和下沉都按这个权重插值，避免两处叠加。
+        private const float SlideEnterTime = 0.07f;
+        private const float SlideExitTime = 0.10f;
+        private const float SlideTilt = 38f;
+        private const float SlideDrop = 0.265f;
+        private const float SlideTorsoLean = 6f;
 
         public static void Attach(Transform root)
         {
@@ -151,96 +160,225 @@ namespace RiftRail
 
         private void LateUpdate()
         {
-            bool running = controller != null && controller.Phase == RunnerController.RunPhase.Running;
+            if (controller == null)
+                return;
+
+            bool running = controller.Phase == RunnerController.RunPhase.Running;
             bool sliding = running && controller.IsSliding;
-            bool airborne = running && !controller.IsGrounded && !sliding;
+            bool grounded = !running || controller.IsGrounded;
+            bool airborne = running && !grounded;
 
+            float dt = Time.deltaTime;
             float speed = running ? (sliding ? 3f : 13f) : 2.2f;
-            cycle += Time.deltaTime * speed;
+            cycle += dt * speed;
 
-            if (airborne)
+            // 滑铲完全由 IsSliding 驱动：前 0.07 秒压下去，最后 0.10 秒收势，中间贴地保持。
+            // 滑出断轨（不在地面）时权重直接归零，交给空中姿势。
+            float slideTarget = 0f;
+            if (sliding && grounded)
             {
-                PoseAir();
+                float enter = controller.SlideElapsed / SlideEnterTime;
+                float exit = controller.SlideTimeRemaining / SlideExitTime;
+                slideTarget = Mathf.Clamp01(Mathf.Min(enter, exit));
             }
-            else if (sliding)
+
+            float rate = slideTarget > slideBlend ? 1f / SlideEnterTime : 1f / SlideExitTime;
+            slideBlend = running ? Mathf.MoveTowards(slideBlend, slideTarget, rate * dt) : 0f;
+            slideTime += dt;
+
+            bool onRope = running && controller.IsOnRope;
+            float ropeUnder = onRope ? controller.RopeUnderBlend : 0f;
+
+            Pose pose;
+            float slideEase = 0f;
+            float headEase = 0f;
+            float pivotTilt = 0f;
+            float pivotDrop = 0f;
+            float pivotLift = 0f;
+            float pivotRoll = 0f;
+            float torsoExtra = 0f;
+
+            if (onRope)
             {
-                PoseSlide();
+                // 绳上侧照常跑；翻到绳下侧时整体倒转 180°，脚勾住绳面、人往下垂。
+                pose = Pose.Lerp(RunPose(running), HangPose(), ropeUnder);
+                pivotRoll = 180f * ropeUnder;
+                pivotLift = 0.16f * ropeUnder;
+            }
+            else if (slideBlend > 0.001f)
+            {
+                slideEase = Mathf.SmoothStep(0f, 1f, slideBlend);
+
+                // 收势时先收前腿、再抬髋：腿的权重落得更快，后仰和下沉稍慢回正。
+                float legEase = slideEase;
+                float bodyEase = slideEase;
+                if (slideTarget < slideBlend)
+                {
+                    legEase = Mathf.SmoothStep(0f, 1f, Mathf.Sqrt(slideBlend));
+                    bodyEase = slideEase * slideEase;
+                }
+
+                Pose from = airborne ? AirPose() : RunPose(running);
+                pose = Pose.Lerp(from, SlidePose(slideTime), legEase);
+                pivotTilt = SlideTilt * bodyEase;
+                pivotDrop = -SlideDrop * bodyEase;
+                torsoExtra = SlideTorsoLean * bodyEase;
+                headEase = bodyEase;
+            }
+            else if (airborne)
+            {
+                pose = AirPose();
             }
             else
             {
-                PoseRunOrIdle(running);
+                pose = RunPose(running);
             }
 
-            float targetLean = sliding ? 26f : running ? -18f : 0f;
-            lean = Mathf.Lerp(lean, targetLean, 1f - Mathf.Exp(-9f * Time.deltaTime));
-            float targetBob = running && !airborne && !sliding
+            Apply(pose);
+
+            float targetLean = (running ? -18f : 0f) + torsoExtra;
+            lean = Mathf.Lerp(lean, targetLean, 1f - Mathf.Exp(-9f * dt));
+            float targetBob = running && !airborne && slideBlend <= 0.001f
                 ? Mathf.Abs(Mathf.Sin(cycle)) * 0.035f
                 : 0f;
-            bob = Mathf.Lerp(bob, targetBob, 1f - Mathf.Exp(-12f * Time.deltaTime));
+            bob = Mathf.Lerp(bob, targetBob, 1f - Mathf.Exp(-12f * dt));
 
             if (pivot != null)
-                pivot.localPosition = new Vector3(0f, bob, 0f);
+            {
+                pivot.localPosition = new Vector3(0f, bob + pivotDrop + pivotLift, 0f);
+                pivot.localRotation = Quaternion.Euler(0f, 0f, pivotTilt + pivotRoll);
+            }
+
             if (torso != null)
                 torso.localRotation = Quaternion.Euler(0f, 0f, lean);
 
-            float headTilt = sliding ? 18f : running ? 10f : 0f;
+            // 头是 pivot 的子节点，要反向抵消后仰，才能保持朝前看。
+            float headTilt = Mathf.Lerp(running ? 10f : 0f, 6f - SlideTilt, headEase);
+            headTilt = Mathf.Lerp(headTilt, 0f, ropeUnder);
             if (head != null)
                 head.localRotation = Quaternion.Euler(0f, 0f, headTilt);
 
             if (scarfSegments != null)
             {
                 float waveSpeed = running ? 1.9f : 1.1f;
+                float waveAmp = Mathf.Lerp(running ? 12f : 4f, 5f, slideEase);
+                float lift = Mathf.Lerp(running ? (airborne ? 18f : 8f) : 0f, -28f, slideEase);
                 for (int i = 0; i < scarfSegments.Length; i++)
                 {
-                    float wave = Mathf.Sin(cycle * waveSpeed - i * 0.7f) * (running ? 12f : 4f);
-                    float lift = sliding ? -14f : running ? (airborne ? 18f : 8f) : 0f;
+                    float wave = Mathf.Sin(cycle * waveSpeed - i * 0.7f) * waveAmp;
                     scarfSegments[i].localRotation = Quaternion.Euler(lift, 0f, 12f + i * 8f + wave);
                 }
             }
         }
 
+        /// <summary>一组关节角度。滑铲就是把跑步姿势和滑行姿势按权重混起来。</summary>
+        private struct Pose
+        {
+            public float FrontHip;
+            public float BackHip;
+            public float FrontKnee;
+            public float BackKnee;
+            public float FrontShoulder;
+            public float BackShoulder;
+            public float FrontElbow;
+            public float BackElbow;
+
+            public static Pose Lerp(Pose a, Pose b, float t)
+            {
+                return new Pose
+                {
+                    FrontHip = Mathf.Lerp(a.FrontHip, b.FrontHip, t),
+                    BackHip = Mathf.Lerp(a.BackHip, b.BackHip, t),
+                    FrontKnee = Mathf.Lerp(a.FrontKnee, b.FrontKnee, t),
+                    BackKnee = Mathf.Lerp(a.BackKnee, b.BackKnee, t),
+                    FrontShoulder = Mathf.Lerp(a.FrontShoulder, b.FrontShoulder, t),
+                    BackShoulder = Mathf.Lerp(a.BackShoulder, b.BackShoulder, t),
+                    FrontElbow = Mathf.Lerp(a.FrontElbow, b.FrontElbow, t),
+                    BackElbow = Mathf.Lerp(a.BackElbow, b.BackElbow, t),
+                };
+            }
+        }
+
+        private void Apply(Pose pose)
+        {
+            Set(frontHip, pose.FrontHip);
+            Set(backHip, pose.BackHip);
+            Set(frontKnee, pose.FrontKnee);
+            Set(backKnee, pose.BackKnee);
+            Set(frontShoulder, pose.FrontShoulder);
+            Set(backShoulder, pose.BackShoulder);
+            Set(frontElbow, pose.FrontElbow);
+            Set(backElbow, pose.BackElbow);
+        }
+
         // 约定：绕 Z 正角 = 肢体末端朝 +X（前进方向）摆。
         // 腿：髋正角向前跨，膝盖负角把小腿收向身后；臂：肩正角向前，手肘正角把前臂收向胸前。
-        private void PoseRunOrIdle(bool running)
+        private Pose RunPose(bool running)
         {
             float s = Mathf.Sin(cycle) * (running ? 1f : 0.08f);
-
             float frontHipAngle = 18f + s * 32f;
             float backHipAngle = -18f - s * 32f;
-            Set(frontHip, frontHipAngle);
-            Set(backHip, backHipAngle);
-            Set(frontKnee, -KneeBend(frontHipAngle));
-            Set(backKnee, -KneeBend(backHipAngle));
 
             // 同侧手臂与腿反相：腿在前时手臂在后。
-            Set(frontShoulder, -16f - s * 30f);
-            Set(backShoulder, 16f + s * 30f);
-            Set(frontElbow, 68f + Mathf.Max(0f, -s) * 14f);
-            Set(backElbow, 74f + Mathf.Max(0f, s) * 14f);
+            return new Pose
+            {
+                FrontHip = frontHipAngle,
+                BackHip = backHipAngle,
+                FrontKnee = -KneeBend(frontHipAngle),
+                BackKnee = -KneeBend(backHipAngle),
+                FrontShoulder = -16f - s * 30f,
+                BackShoulder = 16f + s * 30f,
+                FrontElbow = 68f + Mathf.Max(0f, -s) * 14f,
+                BackElbow = 74f + Mathf.Max(0f, s) * 14f,
+            };
         }
 
-        private void PoseAir()
+        private static Pose AirPose()
         {
-            Set(frontHip, 46f);
-            Set(backHip, 26f);
-            Set(frontKnee, -78f);
-            Set(backKnee, -62f);
-            Set(frontShoulder, -34f);
-            Set(backShoulder, 28f);
-            Set(frontElbow, 62f);
-            Set(backElbow, 70f);
+            return new Pose
+            {
+                FrontHip = 46f,
+                BackHip = 26f,
+                FrontKnee = -78f,
+                BackKnee = -62f,
+                FrontShoulder = -34f,
+                BackShoulder = 28f,
+                FrontElbow = 62f,
+                BackElbow = 70f,
+            };
         }
 
-        private void PoseSlide()
+        /// <summary>倒挂在绳下侧：整体先转 180°，腿朝绳面、手臂自然垂着。</summary>
+        private static Pose HangPose()
         {
-            Set(frontHip, 66f);
-            Set(backHip, 52f);
-            Set(frontKnee, -18f);
-            Set(backKnee, -26f);
-            Set(frontShoulder, -40f);
-            Set(backShoulder, -54f);
-            Set(frontElbow, 40f);
-            Set(backElbow, 46f);
+            return new Pose
+            {
+                FrontHip = 8f,
+                BackHip = -12f,
+                FrontKnee = -24f,
+                BackKnee = -40f,
+                FrontShoulder = 126f,
+                BackShoulder = 102f,
+                FrontElbow = 44f,
+                BackElbow = 58f,
+            };
+        }
+
+        /// <summary>贴地滑行：前腿沿前进方向伸出，后腿收在身侧，双臂不对称，只留很小的起伏。</summary>
+        private static Pose SlidePose(float time)
+        {
+            float sway = Mathf.Sin(time * 5.2f) * 1.4f;
+            return new Pose
+            {
+                FrontHip = 28f + sway,
+                BackHip = -10f - sway,
+                FrontKnee = -6f - sway * 0.5f,
+                BackKnee = -120f,
+                FrontShoulder = 26f + sway,
+                BackShoulder = -44f - sway * 0.6f,
+                FrontElbow = 20f,
+                BackElbow = 50f,
+            };
         }
 
         private static float KneeBend(float hipAngle)

@@ -17,10 +17,10 @@ namespace RiftRail
         [SerializeField, Min(0f)] private float flightOrthoSize = 6.15f;
 
         [Header("Depth")]
-        [Tooltip("俯角：相机稍微低头，露出路面顶面和物体侧面。")]
-        [SerializeField, Range(0f, 20f)] private float pitchDegrees = 6f;
-        [Tooltip("偏航：相机稍微侧过身，让弯折的侧面吃到光。")]
-        [SerializeField, Range(0f, 20f)] private float yawDegrees = 8f;
+        [Tooltip("俯角：相机稍微低头，露出路面顶面和物体侧面。角度一大，横梁在画面上就会斜。")]
+        [SerializeField, Range(0f, 20f)] private float pitchDegrees = 2f;
+        [Tooltip("偏航：俯角和偏航同时不为 0 时，横向梁体会在画面上倾斜，所以这里保持正侧位。")]
+        [SerializeField, Range(0f, 20f)] private float yawDegrees = 0f;
         [Tooltip("开始界面：相机后退一点，把跑者放在画面右侧，给左侧标题块留位置。")]
         [SerializeField, Range(0f, 12f)] private float titleOffset = 6.5f;
 
