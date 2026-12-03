@@ -16,6 +16,8 @@
 
 ![开始界面](Docs/screenshots/title-screen.png)
 
+![结束界面](Docs/screenshots/result-screen.png)
+
 ![直轨箱梁与跨段拼接](Docs/screenshots/ground-straight.png)
 
 ![断轨与地面](Docs/screenshots/ground-gap.png)
@@ -26,7 +28,7 @@
 
 ![奖励飞行](Docs/screenshots/bonus-flight.png)
 
-> 以上截图由 1280×720 的 PlayMode 取景脚本抓取，HUD 为游戏内实际文本；不是概念图。轨道守卫和奖励飞行是课程要求的自创点（见 8.6），不属于竞技场原有规则。
+> 以上截图由 1280×720 的 PlayMode 取景脚本抓取，HUD 为游戏内实际文本；不是概念图。开始 / 结束界面照参考图重做：深蓝渐变 + 山形剪影，角色立绘用离屏相机拍成贴图、可以拖动旋转，开始按钮和重开按钮都带淡入淡出的切场。轨道守卫和奖励飞行是课程要求的自创点（见 8.6），不属于竞技场原有规则。
 
 ---
 
@@ -273,7 +275,11 @@ Assets/
       Presentation/           # HUD、音效、粒子、屏幕反馈
         RunnerVisual.cs       # primitive 拼的人形跑者（目镜 / 围巾 / 四肢摆动）
         RunnerHud.cs
-        TitleScreen.cs        # 运行时搭建的开始界面
+        HudSkin.cs            # HUD 皮肤：直角面板 / 键帽 / 生命点 / 充能段
+        TitleScreen.cs        # 运行时搭建的开始界面（深蓝渐变 + 立绘 + 开始按钮）
+        ResultScreen.cs       # 结束界面（总分 / 本次距离 / 最佳距离 / 重开）
+        MenuSkin.cs           # 两个菜单共用的皮肤：渐变、山形剪影、切角按钮、阴影
+        ShowcaseStage.cs      # 离屏相机拍角色立绘，菜单里拖动旋转
         ArenaLighting.cs      # 斜射主光 + 软阴影 + 环境光
         RunnerScreenFlash.cs
         RunnerFeedback.cs
