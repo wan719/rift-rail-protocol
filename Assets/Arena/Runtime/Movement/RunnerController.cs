@@ -171,6 +171,9 @@ namespace RiftRail
         /// <summary>调试用：带 -autostart 启动编辑器时自动开跑，方便截图；不影响正常游玩。</summary>
         public void ForceStart() => StartRun(default);
 
+        /// <summary>菜单里的「重新开始」：和按 R 走同一条重置路径。</summary>
+        public void Restart() => ResetRun();
+
         private void Start()
         {
             if (Application.isBatchMode)

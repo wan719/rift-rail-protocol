@@ -1,3 +1,5 @@
+using System;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -55,6 +57,10 @@ namespace RiftRail
         private Image[] pulseSegments = new Image[0];
         private string shownHintKey;
         private string shownHintText;
+        private ShowcaseStage showcase;
+        private ResultScreen resultScreen;
+        private Image fadeOverlay;
+        private bool transitioning;
 
         private void Awake()
         {
@@ -130,7 +136,13 @@ namespace RiftRail
 
             var canvas = GetComponentInParent<Canvas>();
             if (canvas != null)
-                titleScreen = TitleScreen.Create(canvas, chineseFont);
+            {
+                RunnerVisual visual = runner != null ? runner.GetComponentInChildren<RunnerVisual>(true) : null;
+                showcase = ShowcaseStage.Create(visual != null ? visual.transform : null);
+                titleScreen = TitleScreen.Create(canvas, chineseFont, showcase, StartFromMenu);
+                resultScreen = ResultScreen.Create(canvas, chineseFont, showcase, RestartFromMenu);
+                BuildFade(canvas);
+            }
         }
 
         private static void ApplyChineseFont()
@@ -462,6 +474,76 @@ namespace RiftRail
                 healthFill.GetComponent<Image>().color = HudSkin.Amber;
         }
 
+        /// <summary>菜单切换用的一层黑幕，放在画布最上层，淡入 → 切状态 → 淡出。</summary>
+        private void BuildFade(Canvas canvas)
+        {
+            Image fade = MenuSkin.MakeImage(canvas.transform, "Menu Fade", null, new Color(0.02f, 0.03f, 0.05f, 0f));
+            MenuSkin.Stretch(fade.rectTransform);
+            fade.raycastTarget = false;
+            fade.transform.SetAsLastSibling();
+            fade.gameObject.SetActive(false);
+            fadeOverlay = fade;
+        }
+
+        private void StartFromMenu()
+        {
+            BeginTransition(() =>
+            {
+                if (runner != null)
+                    runner.ForceStart();
+            });
+        }
+
+        private void RestartFromMenu()
+        {
+            BeginTransition(() =>
+            {
+                if (runner != null)
+                    runner.Restart();
+            });
+        }
+
+        public void BeginTransition(Action action)
+        {
+            if (transitioning || fadeOverlay == null)
+            {
+                action?.Invoke();
+                return;
+            }
+
+            StartCoroutine(TransitionRoutine(action));
+        }
+
+        private IEnumerator TransitionRoutine(Action action)
+        {
+            transitioning = true;
+            fadeOverlay.gameObject.SetActive(true);
+            fadeOverlay.transform.SetAsLastSibling();
+            yield return FadeTo(1f, 0.24f);
+            action?.Invoke();
+            yield return null;
+            yield return FadeTo(0f, 0.38f);
+            fadeOverlay.gameObject.SetActive(false);
+            transitioning = false;
+        }
+
+        private IEnumerator FadeTo(float alpha, float duration)
+        {
+            Color color = fadeOverlay.color;
+            float start = color.a;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                color.a = Mathf.Lerp(start, alpha, Mathf.Clamp01(elapsed / duration));
+                fadeOverlay.color = color;
+                yield return null;
+            }
+
+            color.a = alpha;
+            fadeOverlay.color = color;
+        }
+
         private void HideLegacyHud()
         {
             foreach (Transform child in transform)
@@ -734,19 +816,31 @@ namespace RiftRail
             var phase = runner.Phase;
 
             bool atTitle = phase == RunnerController.RunPhase.Ready;
+            bool atResult = phase == RunnerController.RunPhase.Failed || phase == RunnerController.RunPhase.Complete;
+            int best = endlessTrack != null ? endlessTrack.BestDistance : 0;
+
             if (titleScreen != null)
             {
                 titleScreen.SetVisible(atTitle);
                 if (atTitle)
-                    titleScreen.SetBest(endlessTrack != null ? endlessTrack.BestDistance : 0);
+                    titleScreen.SetBest(best);
             }
-            SetHudVisible(!atTitle);
+
+            if (resultScreen != null)
+            {
+                resultScreen.SetVisible(atResult);
+                if (atResult)
+                    resultScreen.SetData(encounter != null ? encounter.Score : 0, distance, best);
+            }
+
+            SetHudVisible(!atTitle && !atResult);
+            if (resultPanel != null && resultPanel.activeSelf)
+                resultPanel.SetActive(false);
 
             if (phase == shownPhase)
                 return;
 
             shownPhase = phase;
-            resultPanel.SetActive(phase != RunnerController.RunPhase.Running && !atTitle);
             switch (phase)
             {
                 case RunnerController.RunPhase.Ready:
@@ -791,7 +885,7 @@ namespace RiftRail
                 return;
 
             Text sample = GetComponentInChildren<Text>(true);
-            editorPreview = TitleScreen.Create(canvas, sample != null ? sample.font : null, true);
+            editorPreview = TitleScreen.Create(canvas, sample != null ? sample.font : null, null, null);
             editorPreview.name = "Title Screen Preview";
             MarkTransient(editorPreview.gameObject);
             editorPreview.SetBest(PlayerPrefs.GetInt("RiftRail.Endless.BestDistance"));
@@ -827,10 +921,7 @@ namespace RiftRail
             if (hudLayout != null)
                 hudLayout.gameObject.SetActive(visible);
 
-            if (visible && resultPanel != null)
-                resultPanel.SetActive(runner != null
-                    && runner.Phase != RunnerController.RunPhase.Ready
-                    && runner.Phase != RunnerController.RunPhase.Running);
+
         }
 
         private void UpdateBreakdown(RunnerController.RunPhase phase, int distance)

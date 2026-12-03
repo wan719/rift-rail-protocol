@@ -68,7 +68,7 @@ public class RunnerEndlessTests
     [UnityTest]
     public IEnumerator GroundOpeningFollowsRavensNestLayout()
     {
-        AssertReady();
+        yield return AssertReady();
         Component track = segments.parent.GetComponent("EndlessTrack");
         Assert.That(track, Is.Not.Null);
         SetSeed(track, 42);
@@ -202,6 +202,37 @@ public class RunnerEndlessTests
         yield return Reach(95.2f);
         Assert.That(runner.isKinematic, Is.False, "绳端脱离后应落到箱梁上。");
         Assert.That(CombatValue<bool>(controller, "IsOnRope"), Is.False);
+    }
+
+    [UnityTest]
+    public IEnumerator MenuStartButtonStartsTheRunAndResultScreenShowsTheScore()
+    {
+        yield return AssertReady();
+        Component controller = runner.GetComponent("RunnerController");
+        Assert.That(controller, Is.Not.Null);
+
+        System.Type titleType = System.Type.GetType("RiftRail.TitleScreen, Assembly-CSharp");
+        Assert.That(titleType, Is.Not.Null, "应该存在运行时的开始界面类型。");
+        UnityEngine.Object title = UnityEngine.Object.FindFirstObjectByType(titleType, FindObjectsInactive.Include);
+        Assert.That(title, Is.Not.Null, "开始界面应该由 HUD 在运行时创建。");
+
+        MethodInfo begin = titleType.GetMethod("Begin", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.That(begin, Is.Not.Null);
+        begin.Invoke(title, null);
+        yield return WaitFor(() => PhaseOf(controller) == "Running");
+        Assert.That(PhaseOf(controller), Is.EqualTo("Running"), "点「开始奔跑」后应该进入跑图。");
+
+        yield return Reach(18f);
+        MethodInfo end = controller.GetType().GetMethod("EndRun", BindingFlags.Instance | BindingFlags.NonPublic);
+        end?.Invoke(controller, new object[] { System.Enum.Parse(end.GetParameters()[0].ParameterType, "Failed"), "撞上地刺" });
+        yield return null;
+        yield return null;
+
+        System.Type resultType = System.Type.GetType("RiftRail.ResultScreen, Assembly-CSharp");
+        UnityEngine.Object result = UnityEngine.Object.FindFirstObjectByType(resultType, FindObjectsInactive.Include);
+        Assert.That(result, Is.Not.Null, "结束界面应该由 HUD 在运行时创建。");
+        var resultBehaviour = result as Behaviour;
+        Assert.That(resultBehaviour != null && resultBehaviour.isActiveAndEnabled, Is.True, "失败后应该显示结束界面。");
     }
 
     [UnityTest]
@@ -376,7 +407,7 @@ public class RunnerEndlessTests
         Assert.That(CombatValue<int>(boss, "TimeScore"), Is.GreaterThan(1000));
 
         yield return Tap(Key.R);
-        AssertReady();
+        yield return AssertReady();
         Assert.That(BossState(boss), Is.EqualTo("Waiting"));
         Assert.That(CombatValue<long>(boss, "Score"), Is.Zero);
         Assert.That(GameObject.Find("Flight Pickup"), Is.Null);
@@ -404,7 +435,7 @@ public class RunnerEndlessTests
     {
         yield return null;
         yield return null;
-        AssertReady();
+        yield return AssertReady();
         yield return Tap(Key.Enter);
         yield return Reach(56.6f);
         yield return WaitFor(() => runner.isKinematic);
@@ -415,11 +446,11 @@ public class RunnerEndlessTests
         yield return Tap(Key.R);
         yield return null;
         yield return null;
-        AssertReady();
+        yield return AssertReady();
         yield return SceneManager.LoadSceneAsync("Arena");
         FindSceneObjects();
         yield return WaitFor(() => segments.childCount > 0);
-        AssertReady();
+        yield return AssertReady();
         Assert.That(PlayerPrefs.GetInt(BestKey), Is.EqualTo(distance));
     }
 
@@ -621,6 +652,12 @@ public class RunnerEndlessTests
         yield return StartAt(x);
     }
 
+    private static string PhaseOf(Component controller)
+    {
+        var property = controller.GetType().GetProperty("Phase");
+        return property != null ? property.GetValue(controller).ToString() : string.Empty;
+    }
+
     private static void SetMaxHealth(Component controller, int health)
     {
         FieldInfo field = controller.GetType().GetField("maxHealth", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -696,8 +733,21 @@ public class RunnerEndlessTests
         segments = GameObject.Find("Endless Track").transform.Find("Segments");
     }
 
-    private void AssertReady()
+    private IEnumerator AssertReady()
     {
+        // 相机回位是带阻尼的，先等它落回开始界面的取景再断言，避免因编辑器帧率抖动误报。
+        Camera settleView = Camera.main;
+        float waited = 0f;
+        while (settleView != null && waited < 2f)
+        {
+            float settleReach = -settleView.transform.position.z / Mathf.Max(0.01f, settleView.transform.forward.z);
+            Vector3 settlePoint = settleView.transform.position + settleView.transform.forward * settleReach;
+            if (settlePoint.x <= 0f)
+                break;
+            waited += Time.unscaledDeltaTime;
+            yield return null;
+        }
+
         Assert.That(runner.isKinematic, Is.True);
         Assert.That(runner.position.x, Is.EqualTo(2f).Within(0.01f));
         Assert.That(runner.position.y, Is.GreaterThan(0.95f));

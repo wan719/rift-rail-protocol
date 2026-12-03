@@ -1,27 +1,23 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace RiftRail
 {
     /// <summary>
-    /// 开始界面：运行时搭建，不依赖场景布局。
-    /// 版式照参考图：左侧信息块（kicker → 大标题 → 强调线 → 实心 CTA → 最佳距离），右侧留给跑者。
+    /// 开始界面（照参考图）：左侧立绘，右侧标题 / 最佳距离 / 开始奔跑 / 操作说明。
+    /// 运行时搭建，不依赖场景布局；点按钮或按回车都能开始。
     /// </summary>
     public sealed class TitleScreen : MonoBehaviour
     {
-        private static readonly Color Ink = new Color(0.96f, 0.93f, 0.85f, 1f);
-        private static readonly Color Accent = new Color(0.25f, 0.82f, 0.86f, 1f);
-        private static readonly Color Warm = new Color(1f, 0.66f, 0.25f, 1f);
-        private static readonly Color Muted = new Color(0.70f, 0.74f, 0.79f, 1f);
-        private static readonly Color PanelFill = new Color(0.10f, 0.055f, 0.025f, 0.96f);
-
-        private const float LeftMargin = 90f;
-
         private Text bestLabel;
         private Text hintLabel;
+        private GameObject controlsPanel;
+        private ShowcaseStage stage;
+        private Action onStart;
         private float blink;
 
-        public static TitleScreen Create(Canvas canvas, Font font, bool opaque = false)
+        public static TitleScreen Create(Canvas canvas, Font font, ShowcaseStage stage, Action onStart)
         {
             var root = new GameObject("Title Screen", typeof(RectTransform));
             root.layer = canvas.gameObject.layer;
@@ -33,19 +29,17 @@ namespace RiftRail
             rect.offsetMin = Vector2.zero;
             rect.offsetMax = Vector2.zero;
 
-            var group = root.AddComponent<CanvasGroup>();
-            group.blocksRaycasts = false;
-            group.interactable = false;
-
             var screen = root.AddComponent<TitleScreen>();
-            screen.Build(font, opaque);
+            screen.stage = stage;
+            screen.onStart = onStart;
+            screen.Build(font);
             return screen;
         }
 
         public void SetBest(int metres)
         {
             if (bestLabel != null)
-                bestLabel.text = metres > 0 ? $"最佳距离   {metres:0000} 米" : "最佳距离   ——";
+                bestLabel.text = metres > 0 ? $"{metres:000} 米" : "——";
         }
 
         public void SetVisible(bool visible)
@@ -56,225 +50,193 @@ namespace RiftRail
 
         private void Update()
         {
-            if (hintLabel == null)
-                return;
+            if (hintLabel != null)
+            {
+                blink += Time.unscaledDeltaTime;
+                Color color = hintLabel.color;
+                color.a = 0.55f + Mathf.PingPong(blink * 0.6f, 0.35f);
+                hintLabel.color = color;
+            }
 
-            blink += Time.unscaledDeltaTime;
-            float alpha = 0.55f + Mathf.PingPong(blink * 0.7f, 0.45f);
-            Color color = hintLabel.color;
-            color.a = alpha;
-            hintLabel.color = color;
+            if (stage != null && UnityEngine.InputSystem.Pointer.current != null
+                && UnityEngine.InputSystem.Pointer.current.press.isPressed)
+            {
+                float dx = UnityEngine.InputSystem.Pointer.current.delta.ReadValue().x;
+                stage.Rotate(-dx * 0.4f);
+            }
         }
 
-        private void Build(Font font, bool opaque)
+        private void Build(Font font)
         {
             if (font == null)
                 font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
-            // 编辑器预览用不透明底：把场景里存的旧 UI 盖住，看到的就是开始界面本身。
-            MakeStretch("Backdrop", transform, opaque
-                ? new Color(0.016f, 0.021f, 0.030f, 1f)
-                : new Color(0.02f, 0.026f, 0.034f, 0.42f));
-            if (!opaque)
-                MakeLeftShade();
+            Image backdrop = MenuSkin.MakeImage(transform, "Backdrop", MenuSkin.Gradient(), Color.white);
+            MenuSkin.Stretch(backdrop.rectTransform);
 
-            MakeText("Kicker", "单人竞技场", font, 30, new Color(0.88f, 0.95f, 0.98f),
-                LeftMargin, 252f, 360f, FontStyle.Normal);
-            MakeAccentStrip(LeftMargin, 216f, 170f);
+            Image range = MenuSkin.MakeImage(transform, "Mountains", MenuSkin.Mountains(), new Color(0.32f, 0.40f, 0.50f, 0.20f));
+            var rangeRect = range.rectTransform;
+            rangeRect.anchorMin = new Vector2(0f, 0f);
+            rangeRect.anchorMax = new Vector2(1f, 0f);
+            rangeRect.pivot = new Vector2(0.5f, 0f);
+            rangeRect.offsetMin = new Vector2(-20f, 0f);
+            rangeRect.offsetMax = new Vector2(20f, 240f);
 
-            MakeText("Title", "裂隙轨道协议", font, 92, Ink,
-                LeftMargin - 4f, 138f, 900f, FontStyle.Bold);
-            MakeRule(LeftMargin, 58f, 420f);
+            // 左侧立绘（阴影先画，角色贴图盖在上面）
+            Image shadow = MenuSkin.MakeImage(transform, "Character Shadow", MenuSkin.Shadow(), new Color(1f, 1f, 1f, 0.85f));
+            var shadowRect = shadow.rectTransform;
+            shadowRect.anchorMin = shadowRect.anchorMax = new Vector2(0f, 0f);
+            shadowRect.pivot = new Vector2(0.5f, 0.5f);
+            shadowRect.sizeDelta = new Vector2(360f, 92f);
+            shadowRect.anchoredPosition = new Vector2(360f, 74f);
 
-            MakeChamferPanel("Start", 470f, 90f, new Vector2(64f, -74f));
-            hintLabel = MakeText("Hint", "回车   开始奔跑   »", font, 34, Warm,
-                64f + 30f, -74f, 420f, FontStyle.Bold);
+            var stageRect = MenuSkin.MakeRoot(transform, "Character");
+            stageRect.anchorMin = new Vector2(0f, 0f);
+            stageRect.anchorMax = new Vector2(0f, 0f);
+            stageRect.pivot = new Vector2(0.5f, 0f);
+            stageRect.sizeDelta = new Vector2(520f, 620f);
+            stageRect.anchoredPosition = new Vector2(360f, 40f);
 
-            bestLabel = MakeText("Best", "最佳距离   ——", font, 26, new Color(0.86f, 0.83f, 0.75f),
-                LeftMargin, -178f, 520f, FontStyle.Normal);
-            MakeRule(LeftMargin, -206f, 150f);
+            if (stage != null)
+            {
+                var raw = stageRect.gameObject.AddComponent<RawImage>();
+                raw.texture = stage.Texture;
+                raw.raycastTarget = false;
+                raw.color = Color.white;
+            }
 
-            Text build = MakeText("Build", $"v{Application.version}   ·   竞技场复刻", font, 14,
-                new Color(0.45f, 0.50f, 0.56f), 0f, 0f, 420f, FontStyle.Normal);
-            var buildRect = (RectTransform)build.transform;
-            buildRect.anchorMin = new Vector2(1f, 0f);
-            buildRect.anchorMax = new Vector2(1f, 0f);
-            buildRect.pivot = new Vector2(1f, 0f);
-            buildRect.anchoredPosition = new Vector2(-28f, 20f);
+            // 右侧信息列
+            var column = MenuSkin.MakeRoot(transform, "Column");
+            column.anchorMin = new Vector2(1f, 1f);
+            column.anchorMax = new Vector2(1f, 1f);
+            column.pivot = new Vector2(1f, 1f);
+            column.sizeDelta = new Vector2(600f, 520f);
+            column.anchoredPosition = new Vector2(-56f, -120f);
+
+            Text title = MenuSkin.MakeLabel(column, "Title", font, 62, MenuSkin.Ink);
+            title.fontStyle = FontStyle.Bold;
+            title.text = "裂隙轨道协议";
+            PinTopLeft(title.rectTransform, new Vector2(0f, 0f), new Vector2(600f, 84f));
+
+            Image rule = MenuSkin.MakeImage(column, "Rule", null, MenuSkin.Amber);
+            PinTopLeft(rule.rectTransform, new Vector2(0f, -82f), new Vector2(300f, 5f));
+
+            Text subtitle = MenuSkin.MakeLabel(column, "Subtitle", font, 28, MenuSkin.Ink);
+            subtitle.text = "单人竞技场";
+            PinTopLeft(subtitle.rectTransform, new Vector2(2f, -102f), new Vector2(420f, 40f));
+
+            Image bestPanel = MenuSkin.MakeImage(column, "Best Panel", null, MenuSkin.PanelFill);
+            PinTopLeft(bestPanel.rectTransform, new Vector2(0f, -166f), new Vector2(500f, 76f));
+
+            Image bestBar = MenuSkin.MakeImage(bestPanel.transform, "Bar", null, MenuSkin.Amber);
+            var barRect = bestBar.rectTransform;
+            barRect.anchorMin = new Vector2(0f, 0f);
+            barRect.anchorMax = new Vector2(0f, 1f);
+            barRect.pivot = new Vector2(0f, 0.5f);
+            barRect.sizeDelta = new Vector2(5f, 0f);
+            barRect.anchoredPosition = Vector2.zero;
+
+            Text bestCaption = MenuSkin.MakeLabel(bestPanel.transform, "Caption", font, 22, MenuSkin.Ink);
+            bestCaption.text = "最佳距离";
+            var capRect = bestCaption.rectTransform;
+            capRect.anchorMin = capRect.anchorMax = new Vector2(0f, 0.5f);
+            capRect.pivot = new Vector2(0f, 0.5f);
+            capRect.sizeDelta = new Vector2(180f, 40f);
+            capRect.anchoredPosition = new Vector2(28f, 0f);
+
+            Image bestDivider = MenuSkin.MakeImage(bestPanel.transform, "Divider", null, new Color(1f, 1f, 1f, 0.18f));
+            var bdRect = bestDivider.rectTransform;
+            bdRect.anchorMin = bdRect.anchorMax = new Vector2(0f, 0.5f);
+            bdRect.pivot = new Vector2(0.5f, 0.5f);
+            bdRect.sizeDelta = new Vector2(1.6f, 40f);
+            bdRect.anchoredPosition = new Vector2(212f, 0f);
+
+            bestLabel = MenuSkin.MakeLabel(bestPanel.transform, "Best", font, 40, MenuSkin.Ink, TextAnchor.MiddleLeft);
+            bestLabel.fontStyle = FontStyle.Bold;
+            var bestRect = bestLabel.rectTransform;
+            bestRect.anchorMin = bestRect.anchorMax = new Vector2(0f, 0.5f);
+            bestRect.pivot = new Vector2(0f, 0.5f);
+            bestRect.sizeDelta = new Vector2(260f, 50f);
+            bestRect.anchoredPosition = new Vector2(236f, 0f);
+            bestLabel.text = "——";
+
+            Text startText;
+            Image startFrame;
+            UnityEngine.UI.Button start = MenuSkin.MakeButton(column, "Start", font, "Enter", "开始奔跑",
+                new Vector2(500f, 84f), out startText, out startFrame);
+            PinTopLeft((RectTransform)start.transform, new Vector2(0f, -286f), new Vector2(500f, 84f));
+            start.onClick.AddListener(Begin);
+
+            Text controlsText;
+            Image controlsFrame;
+            UnityEngine.UI.Button controls = MenuSkin.MakeButton(column, "Controls", font, "", "操作说明",
+                new Vector2(320f, 58f), out controlsText, out controlsFrame);
+            PinTopLeft((RectTransform)controls.transform, new Vector2(0f, -392f), new Vector2(320f, 58f));
+            controlsFrame.color = MenuSkin.FrameLine;
+            controlsText.fontSize = 22;
+            controlsText.color = MenuSkin.Muted;
+            controlsText.fontStyle = FontStyle.Normal;
+            controls.onClick.AddListener(ToggleControls);
+
+            BuildControls(column);
+
+            hintLabel = MenuSkin.MakeLabel(transform, "Rotate Hint", font, 20, MenuSkin.Muted);
+            hintLabel.text = "←   拖动旋转   →";
+            var hintRect = hintLabel.rectTransform;
+            hintRect.anchorMin = hintRect.anchorMax = new Vector2(0f, 0f);
+            hintRect.pivot = new Vector2(0.5f, 0f);
+            hintRect.sizeDelta = new Vector2(300f, 30f);
+            hintRect.anchoredPosition = new Vector2(360f, 14f);
         }
 
-        private void MakeStretch(string name, Transform parent, Color color)
+        private void BuildControls(Transform column)
         {
-            var go = new GameObject(name, typeof(RectTransform));
-            go.layer = parent.gameObject.layer;
-            go.transform.SetParent(parent, false);
-            var rect = (RectTransform)go.transform;
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-            var image = go.AddComponent<Image>();
-            image.color = color;
-            image.raycastTarget = false;
+            controlsPanel = MenuSkin.MakeRoot(column, "Controls Panel").gameObject;
+            var rect = (RectTransform)controlsPanel.transform;
+            PinTopLeft(rect, new Vector2(0f, -300f), new Vector2(500f, 200f));
+
+            Image bg = MenuSkin.MakeImage(rect, "Bg", MenuSkin.Octagon(true), new Color(0.04f, 0.06f, 0.09f, 0.97f), true);
+            MenuSkin.Stretch(bg.rectTransform);
+
+            Font font = bestLabel.font;
+            string[] lines =
+            {
+                "空格   跳跃 / 二段跳",
+                "S        滑铲 · 绳上翻到绳下",
+                "W       绳下翻回绳上",
+                "J / K   回旋刃 / 脉冲",
+                "R        重新开始",
+            };
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                Text line = MenuSkin.MakeLabel(rect, "Line " + i, font, 20, MenuSkin.Ink);
+                line.text = lines[i];
+                PinTopLeft(line.rectTransform, new Vector2(28f, -22f - i * 34f), new Vector2(440f, 30f));
+            }
+
+            controlsPanel.SetActive(false);
         }
 
-        private void MakeLeftShade()
+        private void ToggleControls()
         {
-            var go = new GameObject("Left shade", typeof(RectTransform));
-            go.layer = transform.gameObject.layer;
-            go.transform.SetParent(transform, false);
-            var rect = (RectTransform)go.transform;
-            rect.anchorMin = new Vector2(0f, 0f);
-            rect.anchorMax = new Vector2(0.64f, 1f);
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-
-            var image = go.AddComponent<Image>();
-            image.sprite = GradientSprite();
-            image.type = Image.Type.Simple;
-            image.raycastTarget = false;
+            if (controlsPanel != null)
+                controlsPanel.SetActive(!controlsPanel.activeSelf);
         }
 
-        private Text MakeText(string name, string content, Font font, int size, Color color,
-            float x, float y, float width, FontStyle style)
+        private void Begin()
         {
-            var go = new GameObject(name, typeof(RectTransform));
-            go.layer = transform.gameObject.layer;
-            go.transform.SetParent(transform, false);
-
-            var rect = (RectTransform)go.transform;
-            rect.anchorMin = new Vector2(0f, 0.5f);
-            rect.anchorMax = new Vector2(0f, 0.5f);
-            rect.pivot = new Vector2(0f, 0.5f);
-            rect.anchoredPosition = new Vector2(x, y);
-            rect.sizeDelta = new Vector2(width, size + 12f);
-
-            var text = go.AddComponent<Text>();
-            text.text = content;
-            text.font = font;
-            text.fontSize = size;
-            text.fontStyle = style;
-            text.color = color;
-            text.alignment = TextAnchor.MiddleLeft;
-            text.horizontalOverflow = HorizontalWrapMode.Overflow;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
-            text.raycastTarget = false;
-            return text;
+            if (onStart != null)
+                onStart();
         }
 
-        private void MakeRule(float x, float y, float width)
+        private static void PinTopLeft(RectTransform rect, Vector2 position, Vector2 size)
         {
-            MakeBar("Rule", new Vector2(x, y), new Vector2(width, 2f), Accent);
-            for (int i = 0; i < 3; i++)
-                MakeBar($"Rule dash {i}", new Vector2(x + width + 14f + i * 16f, y), new Vector2(8f, 2f), Accent);
-        }
-
-        private void MakeAccentStrip(float x, float y, float width)
-        {
-            MakeBar("Accent", new Vector2(x, y), new Vector2(width, 3f), Accent);
-            for (int i = 0; i < 3; i++)
-                MakeBar($"Accent dash {i}", new Vector2(x + width + 16f + i * 18f, y), new Vector2(10f, 3f), Accent);
-        }
-
-        private void MakeBar(string name, Vector2 position, Vector2 size, Color color)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            go.layer = transform.gameObject.layer;
-            go.transform.SetParent(transform, false);
-            var rect = (RectTransform)go.transform;
-            rect.anchorMin = new Vector2(0f, 0.5f);
-            rect.anchorMax = new Vector2(0f, 0.5f);
-            rect.pivot = new Vector2(0f, 0.5f);
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(0f, 1f);
+            rect.pivot = new Vector2(0f, 1f);
             rect.anchoredPosition = position;
             rect.sizeDelta = size;
-            var image = go.AddComponent<Image>();
-            image.color = color;
-            image.raycastTarget = false;
-        }
-
-        private void MakeChamferPanel(string name, float width, float height, Vector2 position)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            go.layer = transform.gameObject.layer;
-            go.transform.SetParent(transform, false);
-            var rect = (RectTransform)go.transform;
-            rect.anchorMin = new Vector2(0f, 0.5f);
-            rect.anchorMax = new Vector2(0f, 0.5f);
-            rect.pivot = new Vector2(0f, 0.5f);
-            rect.anchoredPosition = position;
-            rect.sizeDelta = new Vector2(width, height);
-
-            var image = go.AddComponent<Image>();
-            image.sprite = ChamferSprite((int)width, (int)height, 22, PanelFill, Warm, 3);
-            image.raycastTarget = false;
-        }
-
-        private static Sprite chamfer;
-        private static Sprite gradient;
-
-        private static Sprite ChamferSprite(int width, int height, int cut, Color fill, Color border, int thickness)
-        {
-            if (chamfer != null)
-                return chamfer;
-
-            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
-            {
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp
-            };
-
-            var pixels = new Color[width * height];
-            for (int y = 0; y < height; y++)
-            {
-                for (int x = 0; x < width; x++)
-                {
-                    bool inside = InsideChamfer(x, y, width, height, cut);
-                    bool inner = InsideChamfer(x - thickness, y - thickness,
-                        width - thickness * 2, height - thickness * 2, cut - thickness);
-                    pixels[y * width + x] = inside ? (inner ? fill : border) : new Color(0f, 0f, 0f, 0f);
-                }
-            }
-
-            texture.SetPixels(pixels);
-            texture.Apply();
-            chamfer = Sprite.Create(texture, new Rect(0f, 0f, width, height), new Vector2(0.5f, 0.5f));
-            return chamfer;
-        }
-
-        private static bool InsideChamfer(int x, int y, int width, int height, int cut)
-        {
-            if (x < 0 || y < 0 || x >= width || y >= height)
-                return false;
-            int edgeX = Mathf.Min(x, width - 1 - x);
-            int edgeY = Mathf.Min(y, height - 1 - y);
-            return edgeX + edgeY >= cut;
-        }
-
-        private static Sprite GradientSprite()
-        {
-            if (gradient != null)
-                return gradient;
-
-            const int width = 96;
-            var texture = new Texture2D(width, 4, TextureFormat.RGBA32, false)
-            {
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp
-            };
-
-            for (int y = 0; y < 4; y++)
-            {
-                for (int x = 0; x < width; x++)
-                {
-                    float t = x / (width - 1f);
-                    float alpha = Mathf.Lerp(0.94f, 0f, t * t);
-                    texture.SetPixel(x, y, new Color(0.012f, 0.016f, 0.024f, alpha));
-                }
-            }
-
-            texture.Apply();
-            gradient = Sprite.Create(texture, new Rect(0f, 0f, width, 4), new Vector2(0.5f, 0.5f));
-            return gradient;
         }
     }
 }

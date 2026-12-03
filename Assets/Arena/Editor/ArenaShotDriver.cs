@@ -116,6 +116,12 @@ namespace RiftRail.EditorTools
                     return RopeClip(parts);
                 case "restart":
                     return RestartDuringSlide(parts);
+                case "menustart":
+                    return MenuStart(parts);
+                case "titleshot":
+                    return MenuShot(parts, false);
+                case "resultshot":
+                    return MenuShot(parts, true);
                 case "flightshot":
                     return FlightShot(parts);
                 case "skillshot":
@@ -748,6 +754,114 @@ namespace RiftRail.EditorTools
 
             WriteStatus(string.Format(CultureInfo.InvariantCulture, "done {0} health={1}/{2} x={3:F1}",
                 relative, runner.Health, runner.MaxHealth, runner.transform.position.x));
+        }
+
+        /// <summary>模拟点「开始奔跑」：走按钮的 Begin→淡入→开跑，中途和结束后各抓一帧。</summary>
+        private static IEnumerator MenuStart(string[] parts)
+        {
+            if (!EditorApplication.isPlaying)
+            {
+                WriteStatus("error not playing");
+                yield break;
+            }
+
+            Time.timeScale = 1f;
+
+            RunnerController runner = UnityEngine.Object.FindFirstObjectByType<RunnerController>();
+            RunnerCamera camera = UnityEngine.Object.FindFirstObjectByType<RunnerCamera>();
+            if (runner == null || camera == null)
+            {
+                WriteStatus("error missing");
+                yield break;
+            }
+
+            MethodInfo reset = typeof(RunnerController).GetMethod("ResetRun", BindingFlags.Instance | BindingFlags.NonPublic);
+            reset?.Invoke(runner, null);
+            yield return WaitFrames(8);
+
+            TitleScreen title = UnityEngine.Object.FindFirstObjectByType<TitleScreen>(FindObjectsInactive.Include);
+            MethodInfo begin = title != null ? typeof(TitleScreen).GetMethod("Begin", BindingFlags.Instance | BindingFlags.NonPublic) : null;
+            begin?.Invoke(title, null);
+
+            var view = camera.GetComponent<Camera>();
+            float ahead = ReadLookAhead(camera);
+            yield return WaitFrames(6);
+            camera.enabled = false;
+            PlaceCamera(view, runner.transform.position.x + ahead);
+            yield return null;
+            Capture(view, 1280, 720, Path.GetFullPath("output/shots/menu_fade.png"));
+            camera.enabled = true;
+
+            yield return WaitFrames(40);
+            camera.enabled = false;
+            PlaceCamera(view, runner.transform.position.x + ahead);
+            yield return null;
+            Capture(view, 1280, 720, Path.GetFullPath("output/shots/menu_started.png"));
+            camera.enabled = true;
+
+            WriteStatus("done menustart phase=" + runner.Phase);
+        }
+
+        /// <summary>开始 / 结束界面的实机截图：冻结时间后按同一取景抓帧（含 UI）。</summary>
+        private static IEnumerator MenuShot(string[] parts, bool result)
+        {
+            if (!EditorApplication.isPlaying)
+            {
+                WriteStatus("error not playing");
+                yield break;
+            }
+
+            string name = parts.Length > 1 ? parts[1] : (result ? "result" : "title");
+            Time.timeScale = 1f;
+
+            RunnerController runner = UnityEngine.Object.FindFirstObjectByType<RunnerController>();
+            RunnerCamera camera = UnityEngine.Object.FindFirstObjectByType<RunnerCamera>();
+            if (runner == null || camera == null)
+            {
+                WriteStatus("error missing");
+                yield break;
+            }
+
+            MethodInfo reset = typeof(RunnerController).GetMethod("ResetRun", BindingFlags.Instance | BindingFlags.NonPublic);
+            reset?.Invoke(runner, null);
+            yield return null;
+
+            if (result)
+            {
+                runner.ForceStart();
+                Rigidbody body = runner.GetComponent<Rigidbody>();
+                for (int i = 0; i < 4; i++)
+                {
+                    body.position = new Vector3(120f, 1.0f, 0f);
+                    body.linearVelocity = Vector3.zero;
+                    yield return null;
+                }
+                yield return WaitFrames(8);
+
+                MethodInfo end = typeof(RunnerController).GetMethod("EndRun", BindingFlags.Instance | BindingFlags.NonPublic);
+                end?.Invoke(runner, new object[] { RunnerController.RunPhase.Failed, "撞上地刺" });
+                yield return WaitFrames(4);
+            }
+            else
+            {
+                yield return WaitFrames(8);
+            }
+
+            Time.timeScale = 0f;
+            var view = camera.GetComponent<Camera>();
+            float ahead = ReadLookAhead(camera);
+            camera.enabled = false;
+            PlaceCamera(view, runner.transform.position.x + ahead);
+            yield return null;
+            yield return null;
+
+            string relative = "output/shots/" + name + ".png";
+            string absolute = Path.GetFullPath(relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(absolute));
+            Capture(view, 1280, 720, absolute);
+            camera.enabled = true;
+
+            WriteStatus("done " + relative + " phase=" + runner.Phase);
         }
 
         /// <summary>直接进奖励飞行段再截图，用来验收飞行提示。</summary>
