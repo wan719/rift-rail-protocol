@@ -4,10 +4,7 @@ using UnityEngine;
 namespace RiftRail
 {
     /// <summary>
-    /// A runnable rope above the ground route. As in NMD3, the player jumps,
-    /// presses down to fast-fall, then presses up near the cable to land on it.
-    /// S drops back to the ground and up/Space jumps off. It is deliberately
-    /// separate from the ground collider so the two routes can coexist.
+    /// 跨过断轨的双面绳索。玩家从轨端跑上或从上方落到绳面，再按键切换上下侧。
     /// </summary>
     public sealed class RopeSpan : MonoBehaviour
     {
@@ -15,7 +12,7 @@ namespace RiftRail
 
         [SerializeField] private float startLocalX;
         [SerializeField] private float endLocalX;
-        [SerializeField] private float surfaceY = 1.55f;
+        [SerializeField] private float surfaceY;
 
         public float StartX => transform.position.x + startLocalX;
         public float EndX => transform.position.x + endLocalX;
@@ -92,8 +89,8 @@ namespace RiftRail
             line.positionCount = 2;
             line.SetPosition(0, new Vector3(startLocalX, height, -0.02f));
             line.SetPosition(1, new Vector3(endLocalX, height, -0.02f));
-            line.startWidth = 0.075f;
-            line.endWidth = 0.075f;
+            line.startWidth = 0.106f;
+            line.endWidth = 0.106f;
             line.numCapVertices = 2;
             line.numCornerVertices = 2;
             line.textureMode = LineTextureMode.Stretch;
@@ -101,32 +98,44 @@ namespace RiftRail
             line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             line.receiveShadows = false;
 
-            CreatePost(startLocalX, height);
-            CreatePost(endLocalX, height);
-
-            for (float x = startLocalX + 2.5f; x < endLocalX; x += 5f)
+            var thread = new GameObject("Cable braid").AddComponent<LineRenderer>();
+            thread.transform.SetParent(transform, false);
+            thread.useWorldSpace = false;
+            thread.positionCount = Mathf.CeilToInt((endLocalX - startLocalX) / 0.085f) + 1;
+            thread.widthMultiplier = 0.022f;
+            thread.sharedMaterial = KnotMaterial;
+            thread.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            for (int i = 0; i < thread.positionCount; i++)
             {
-                GameObject knot = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                RemoveCollider(knot);
-                knot.name = "Rope knot";
-                knot.transform.SetParent(transform, false);
-                knot.transform.localPosition = new Vector3(x, height + 0.045f, -0.025f);
-                knot.transform.localScale = new Vector3(0.07f, 0.09f, 0.07f);
-                knot.GetComponent<Renderer>().sharedMaterial = KnotMaterial;
+                float x = Mathf.Lerp(startLocalX, endLocalX, i / (thread.positionCount - 1f));
+                thread.SetPosition(i, new Vector3(x, height + Mathf.Sin((x - startLocalX) * 22f) * 0.031f, -0.077f));
             }
+
+            AddAnchor(startLocalX, height, -1f);
+            AddAnchor(endLocalX, height, 1f);
         }
 
-        private void CreatePost(float x, float height)
+        private void AddAnchor(float x, float height, float railSide)
         {
-            GameObject post = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            RemoveCollider(post);
-            post.name = "Rope post";
-            post.transform.SetParent(transform, false);
-            float bottom = 0.2f;
-            float top = height + 0.30f;
-            post.transform.localPosition = new Vector3(x, (bottom + top) * 0.5f, 0f);
-            post.transform.localScale = new Vector3(0.13f, top - bottom, 0.13f);
-            post.GetComponent<Renderer>().sharedMaterial = PostMaterial;
+            Part("Anchor plate", PrimitiveType.Cube, new Vector3(x + railSide * 0.22f, height - 0.15f, 0f),
+                new Vector3(0.65f, 0.25f, 1.16f), AnchorMaterial, Quaternion.identity);
+            Part("Cable ferrule", PrimitiveType.Cylinder, new Vector3(x + railSide * 0.05f, height - 0.018f, 0f),
+                new Vector3(0.19f, 0.14f, 0.19f), AnchorMaterial, Quaternion.Euler(0f, 0f, 90f));
+            for (int i = 0; i < 2; i++)
+                Part("Anchor rivet", PrimitiveType.Cylinder,
+                    new Vector3(x + railSide * (0.12f + i * 0.24f), height - 0.12f, -0.59f),
+                    new Vector3(0.08f, 0.032f, 0.08f), KnotMaterial, Quaternion.Euler(90f, 0f, 0f));
+        }
+
+        private void Part(string name, PrimitiveType kind, Vector3 position, Vector3 scale, Material material, Quaternion rotation)
+        {
+            GameObject part = GameObject.CreatePrimitive(kind);
+            RemoveCollider(part);
+            part.name = name;
+            part.transform.SetParent(transform, false);
+            part.transform.SetLocalPositionAndRotation(position, rotation);
+            part.transform.localScale = scale;
+            part.GetComponent<Renderer>().sharedMaterial = material;
         }
 
         private static void RemoveCollider(GameObject go)
@@ -141,16 +150,16 @@ namespace RiftRail
 
         private static Material ropeMaterial;
         private static Material knotMaterial;
-        private static Material postMaterial;
+        private static Material anchorMaterial;
 
         private static Material RopeMaterial => ropeMaterial ??= MakeMaterial(
-            "Rope cable", new Color(0.86f, 0.57f, 0.27f));
+            "Rope cable", new Color(0.71f, 0.49f, 0.29f));
 
         private static Material KnotMaterial => knotMaterial ??= MakeMaterial(
-            "Rope knot", new Color(0.58f, 0.34f, 0.16f));
+            "Cable braid", new Color(0.91f, 0.73f, 0.43f));
 
-        private static Material PostMaterial => postMaterial ??= MakeMaterial(
-            "Rope post", new Color(0.30f, 0.19f, 0.12f));
+        private static Material AnchorMaterial => anchorMaterial ??= MakeMaterial(
+            "Cable anchor iron", new Color(0.16f, 0.20f, 0.21f));
 
         private static Material MakeMaterial(string name, Color color)
         {

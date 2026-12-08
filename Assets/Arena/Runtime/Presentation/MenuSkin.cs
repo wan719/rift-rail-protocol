@@ -10,16 +10,80 @@ namespace RiftRail
         public static readonly Color Amber = new Color(0.95f, 0.71f, 0.26f, 1f);
         public static readonly Color Muted = new Color(0.66f, 0.72f, 0.79f, 1f);
         public static readonly Color PanelFill = new Color(0.055f, 0.082f, 0.125f, 0.94f);
-        public static readonly Color NavyTop = new Color(0.055f, 0.086f, 0.135f, 1f);
-        public static readonly Color NavyBottom = new Color(0.115f, 0.165f, 0.235f, 1f);
+        public static readonly Color NavyTop = new Color(0.16f, 0.24f, 0.34f, 1f);
+        public static readonly Color NavyBottom = new Color(0.30f, 0.44f, 0.58f, 1f);
         public static readonly Color FrameLine = new Color(0.85f, 0.88f, 0.91f, 0.55f);
 
         private static Sprite gradient;
         private static Sprite octagonFill;
         private static Sprite octagonFrame;
         private static Sprite thinFrame;
+        private static Sprite roundRect;
         private static Sprite mountains;
         private static Sprite shadow;
+        private static Sprite portraitBay;
+
+        /// <summary>角色背后的检修工位。所有装饰留在侧墙和地面，中间给模型留出完整轮廓。</summary>
+        public static Sprite PortraitBay()
+        {
+            if (portraitBay != null)
+                return portraitBay;
+
+            const int width = 512;
+            const int height = 448;
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                name = "Portrait maintenance bay",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            var pixels = new Color32[width * height];
+            Color graphite = new Color(0.028f, 0.049f, 0.068f, 0.96f);
+            Color lifted = new Color(0.15f, 0.21f, 0.24f, 0.27f);
+            Color rib = new Color(0.05f, 0.085f, 0.10f, 0.92f);
+            Color steel = new Color(0.23f, 0.30f, 0.32f, 0.81f);
+            Color lamp = new Color(0.71f, 0.54f, 0.33f, 0.93f);
+            for (int y = 0; y < height; y++)
+            {
+                float v = y / (height - 1f);
+                for (int x = 0; x < width; x++)
+                {
+                    float u = x / (width - 1f);
+                    float side = Mathf.Abs(u - 0.5f);
+                    float falloff = Mathf.Sqrt(side * side * 4.65f + (v - 0.58f) * (v - 0.58f) * 0.82f);
+                    Color color = Color.Lerp(lifted, graphite, Mathf.SmoothStep(0f, 1f, falloff));
+                    if (v >= 0.21f)
+                    {
+                        float column = 0.315f + 0.027f * Mathf.Clamp01((v - 0.73f) / 0.27f);
+                        color = Color.Lerp(color, rib, Band(side, column, 0.032f) * 0.83f);
+                        color = Color.Lerp(color, steel, Band(side, column - 0.027f, 0.003f) * 0.7f);
+                        color = Color.Lerp(color, steel, Band(v, 0.875f, 0.003f) * Band(side, 0.381f, 0.103f) * 0.44f);
+                        float fixture = Band(side, 0.381f, 0.043f) * Band(v, 0.59f, 0.031f);
+                        color = Color.Lerp(color, graphite, fixture);
+                        color = Color.Lerp(color, lamp, Band(side, 0.381f, 0.034f) * Band(v, 0.593f, 0.004f) * 0.83f);
+                    }
+                    else
+                    {
+                        color = Color.Lerp(color, graphite, v < 0.205f ? 0.46f : 0.64f);
+                        float rail = Mathf.Lerp(0.24f, 0.067f, v / 0.21f);
+                        color = Color.Lerp(color, rib, Band(side, rail, 0.014f));
+                        color = Color.Lerp(color, steel, Band(side, rail - 0.009f, 0.0022f) * 0.67f);
+                        float seam = Band(v, 0.062f, 0.002f) + Band(v, 0.129f, 0.0014f) + Band(v, 0.174f, 0.001f);
+                        color = Color.Lerp(color, rib, seam * 0.75f);
+                    }
+
+                    float grain = (Mathf.PerlinNoise(u * 179f, v * 181f) - 0.5f) * 0.024f;
+                    pixels[y * width + x] = new Color(color.r + grain, color.g + grain, color.b + grain, color.a);
+                }
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            portraitBay = Sprite.Create(texture, new Rect(0f, 0f, width, height), new Vector2(0.5f, 0.5f), 100f);
+            return portraitBay;
+        }
+
+        private static float Band(float value, float center, float halfWidth)
+            => 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(halfWidth * 0.64f, halfWidth, Mathf.Abs(value - center)));
 
         public static Sprite Gradient()
         {
@@ -76,6 +140,35 @@ namespace RiftRail
         }
 
         /// <summary>细边框（操作说明这类次级按钮）。</summary>
+        /// <summary>圆角矩形（九宫格），给按钮和角色栏底板用。</summary>
+        public static Sprite RoundRect()
+        {
+            if (roundRect != null)
+                return roundRect;
+
+            const int size = 64;
+            const float radius = 14f;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = Mathf.Max(radius - x, x - (size - 1 - radius));
+                    float dy = Mathf.Max(radius - y, y - (size - 1 - radius));
+                    float d = Mathf.Sqrt(Mathf.Max(0f, dx) * Mathf.Max(0f, dx) + Mathf.Max(0f, dy) * Mathf.Max(0f, dy));
+                    float alpha = 1f - Mathf.Clamp01((d - (radius - 2f)) / 2f);
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(alpha * 255f));
+                }
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            roundRect = Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f, 0,
+                SpriteMeshType.FullRect, new Vector4(18f, 18f, 18f, 18f));
+            roundRect.name = "Menu round rect";
+            return roundRect;
+        }
+
         public static Sprite ThinFrame()
         {
             if (thinFrame != null)

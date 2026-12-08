@@ -8,12 +8,49 @@ namespace RiftRail
     /// </summary>
     public sealed class DartSpawner : MonoBehaviour
     {
+        internal const float TrackLaunchDistance = 14f;
+        internal const float DefaultDartSpeed = 9f;
         [SerializeField] private RunnerController runner;
         [SerializeField, Min(0.2f)] private float interval = 2.2f;
-        [SerializeField, Min(1f)] private float speed = 9f;
+        [SerializeField, Min(1f)] private float speed = DefaultDartSpeed;
 
         private float nextAt;
-        private Material dartMaterial;
+        private static Material dartMaterial;
+        private static Material trailMaterial;
+        private Transform muzzle;
+        private Transform warningLamp;
+        private float trackLaunchDistance = TrackLaunchDistance;
+        private float flashUntil;
+        private GameObject trackDart;
+        private bool fired;
+
+        public void ConfigureTrackLauncher(RunnerController owner, Transform firingPoint, float launchDistance, Transform lamp)
+        {
+            runner = owner;
+            muzzle = firingPoint;
+            trackLaunchDistance = launchDistance;
+            warningLamp = lamp;
+            warningLamp.gameObject.SetActive(false);
+        }
+
+        private void OnEnable()
+        {
+            fired = false;
+            flashUntil = 0f;
+            if (warningLamp != null)
+                warningLamp.gameObject.SetActive(false);
+        }
+
+        private void OnDisable()
+        {
+            if (warningLamp != null)
+                warningLamp.gameObject.SetActive(false);
+            if (trackDart == null)
+                return;
+            trackDart.SetActive(false);
+            Destroy(trackDart);
+            trackDart = null;
+        }
 
         public void SpawnOne() => SpawnAt(Random.Range(1.2f, 3.4f));
 
@@ -24,15 +61,29 @@ namespace RiftRail
             if (runner == null)
                 return;
 
+            SpawnDart(new Vector3(runner.TrackX + 16f, y, 0f), null);
+        }
+
+        private GameObject SpawnDart(Vector3 position, Transform parent)
+        {
             var root = new GameObject("Dart");
             root.layer = 9;
-            root.transform.position = new Vector3(runner.TrackX + 16f, y, 0f);
+            root.transform.SetParent(parent, false);
+            root.transform.position = position;
 
             var collider = root.AddComponent<BoxCollider>();
             collider.isTrigger = true;
             collider.size = new Vector3(0.55f, 0.55f, 0.55f);
 
             root.AddComponent<Dart>().Launch(speed, 900f);
+            var trail = root.AddComponent<TrailRenderer>();
+            trailMaterial ??= new Material(Shader.Find("Sprites/Default"));
+            trail.sharedMaterial = trailMaterial;
+            trail.time = 0.13f;
+            trail.startWidth = 0.075f;
+            trail.endWidth = 0f;
+            trail.startColor = new Color(0.97f, 0.53f, 0.23f, 0.72f);
+            trail.endColor = new Color(0.95f, 0.24f, 0.12f, 0f);
 
             Material material = DartMaterial();
             for (int i = 0; i < 4; i++)
@@ -52,9 +103,10 @@ namespace RiftRail
             core.transform.SetParent(root.transform, false);
             core.transform.localScale = Vector3.one * 0.16f;
             core.GetComponent<Renderer>().sharedMaterial = material;
+            return root;
         }
 
-        private Material DartMaterial()
+        private static Material DartMaterial()
         {
             if (dartMaterial != null)
                 return dartMaterial;
@@ -76,7 +128,7 @@ namespace RiftRail
 
         private void Update()
         {
-            if (Application.isBatchMode || runner == null)
+            if (muzzle != null || Application.isBatchMode || runner == null)
                 return;
             if (runner.Phase != RunnerController.RunPhase.Running)
                 return;
@@ -85,6 +137,30 @@ namespace RiftRail
 
             nextAt = Time.time + interval;
             SpawnOne();
+        }
+
+        private void FixedUpdate()
+        {
+            if (muzzle == null || runner == null)
+                return;
+
+            if (runner.Phase != RunnerController.RunPhase.Running || runner.IsFlying)
+            {
+                warningLamp.gameObject.SetActive(false);
+                return;
+            }
+            float distance = muzzle.position.x - runner.TrackX;
+            bool charging = !fired && distance > trackLaunchDistance && distance < trackLaunchDistance + 5f;
+            warningLamp.gameObject.SetActive(charging || Time.time < flashUntil);
+            if (fired)
+                return;
+
+            if (distance > trackLaunchDistance || distance < 3f)
+                return;
+            fired = true;
+            flashUntil = Time.time + 0.15f;
+            warningLamp.gameObject.SetActive(true);
+            trackDart = SpawnDart(muzzle.position, transform);
         }
     }
 }

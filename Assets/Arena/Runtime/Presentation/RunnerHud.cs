@@ -24,6 +24,11 @@ namespace RiftRail
         [SerializeField] private Text encounterLabel;
         [SerializeField] private GameObject healthBar;
         [SerializeField] private RectTransform healthFill;
+        private Image counterFill;
+        private Text counterLabel;
+        private GameObject encounterClock;
+        private Text encounterTimer;
+        private int shownEncounterSeconds = -1;
 
         private Text breakdownLabel;
         private Text healthLabel;
@@ -39,24 +44,19 @@ namespace RiftRail
         private long shownScore = -1L;
         private int shownDistance = -1;
         private int shownEnergy = -1;
+        private bool shownGuard;
         private int shownCooldown = -1;
         private RunnerController.RunPhase? shownPhase;
 
         private RectTransform hudLayout;
-        private Canvas hudCanvas;
         private Text distanceValue;
         private Text scoreValue;
         private Image[] lifePips = new Image[0];
-        private GameObject hintPill;
-        private RectTransform hintRect;
-        private Text hintKey;
-        private Text hintText;
         private Text bladeStatus;
         private Text pulseStatus;
-        private Text pulseCount;
+        private Text pulseTitle;
         private Image[] pulseSegments = new Image[0];
-        private string shownHintKey;
-        private string shownHintText;
+        private const string BestScoreKey = "RiftRail.Best.Score";
         private ShowcaseStage showcase;
         private ResultScreen resultScreen;
         private Image fadeOverlay;
@@ -71,6 +71,7 @@ namespace RiftRail
             }
 
             ApplyChineseFont();
+            EnsureEventSystem();
             RunnerScreenFlash.Create(GetComponentInParent<Canvas>());
             if (detailLabel == null)
                 return;
@@ -139,9 +140,40 @@ namespace RiftRail
             {
                 RunnerVisual visual = runner != null ? runner.GetComponentInChildren<RunnerVisual>(true) : null;
                 showcase = ShowcaseStage.Create(visual != null ? visual.transform : null);
-                titleScreen = TitleScreen.Create(canvas, chineseFont, showcase, StartFromMenu);
-                resultScreen = ResultScreen.Create(canvas, chineseFont, showcase, RestartFromMenu);
+
+                if (runner != null && runner.GetComponent<ModelRunnerView>() == null)
+                {
+                    var view = runner.gameObject.AddComponent<ModelRunnerView>();
+                    view.Initialize(runner, CharacterModels.ActiveId);
+                }
+
+
+                var guide = ControlGuide.Create(canvas, chineseFont, runner, () => !transitioning);
+                titleScreen = TitleScreen.Create(canvas, chineseFont, showcase, StartFromMenu, guide.Open);
+                resultScreen = ResultScreen.Create(canvas, chineseFont, showcase, RestartFromMenu, RetryFromMenu, guide.Open);
+                guide.transform.SetAsLastSibling();
                 BuildFade(canvas);
+            }
+        }
+
+        /// <summary>场景里没有 EventSystem 时补一个（新输入系统用 InputSystemUIInputModule），否则按钮点不动。</summary>
+        private static void EnsureEventSystem()
+        {
+            if (UnityEngine.EventSystems.EventSystem.current != null)
+                return;
+
+            var go = new GameObject("Event System", typeof(UnityEngine.EventSystems.EventSystem));
+            var module = go.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+            // 运行时加的模块默认没有动作资源，必须显式挂上默认动作，否则点击不会分发。
+            module.AssignDefaultActions();
+
+            // 画布缺 GraphicRaycaster 的话也补一个。
+            foreach (var canvas in UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None))
+            {
+                if (canvas.renderMode == RenderMode.WorldSpace)
+                    continue;
+                if (canvas.GetComponent<UnityEngine.UI.GraphicRaycaster>() == null)
+                    canvas.gameObject.AddComponent<UnityEngine.UI.GraphicRaycaster>();
             }
         }
 
@@ -280,14 +312,13 @@ namespace RiftRail
             rect.sizeDelta = size;
         }
 
-        /// <summary>按附图 A 搭一套新 HUD：左上距离+生命、右上得分、右下两张技能卡、场景提示条。</summary>
+        /// <summary>构建距离、生命、得分和技能状态。</summary>
         private void BuildRuntimeHud()
         {
             var canvas = GetComponentInParent<Canvas>();
             if (canvas == null)
                 return;
 
-            hudCanvas = canvas;
             Font font = chineseFont != null ? chineseFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
             hudLayout = HudSkin.Root(transform, "HUD Layout");
@@ -350,83 +381,46 @@ namespace RiftRail
                 new Vector2(-16f, -31f), new Vector2(178f, 42f));
 
             // ---- 右下：两张技能卡 ----
-            BuildSkillCard(hudLayout, font, "Blade Card", new Vector2(-24f - 214f - 12f, 22f), "J", "回旋刃",
+            BuildSkillCard(hudLayout, font, "Blade Card", new Vector2(-24f - 160f - 12f, 22f), "回旋刃",
                 out bladeStatus, out _, out _);
-            BuildSkillCard(hudLayout, font, "Pulse Card", new Vector2(-24f, 22f), "K", "脉冲",
-                out pulseStatus, out _, out pulseSegments);
-            pulseCount = pulseStatus;
-
-            // ---- 场景提示条（默认不显示）----
-            if (!SceneHintsEnabled)
-                return;
-
-            Image pill = HudSkin.Box(hudLayout, "Hint", HudSkin.Pill(), new Color(0.055f, 0.065f, 0.08f, 0.92f));
-            hintPill = pill.gameObject;
-            hintRect = pill.rectTransform;
-            UseRect(hintRect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(200f, 44f));
-
-            Image keyBack = HudSkin.Box(pill.transform, "Key Back", HudSkin.Pill(), HudSkin.Amber);
-            UseRect(keyBack.rectTransform, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(44f, 0f), new Vector2(58f, 30f));
-            Image keyFace = HudSkin.Box(pill.transform, "Key Face", HudSkin.Pill(), new Color(0.07f, 0.08f, 0.095f, 1f));
-            UseRect(keyFace.rectTransform, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(44f, 0f), new Vector2(54f, 26f));
-
-            hintKey = HudSkin.Label(pill.transform, "Key", font, 15, HudSkin.Amber, TextAnchor.MiddleCenter);
-            hintKey.fontStyle = FontStyle.Bold;
-            UseRect(hintKey.rectTransform, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(44f, 0f), new Vector2(54f, 26f));
-
-            hintText = HudSkin.Label(pill.transform, "Text", font, 17, HudSkin.Cream);
-            UseRect(hintText.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(82f, 0f), new Vector2(112f, 30f));
-
-            hintPill.SetActive(false);
+            BuildSkillCard(hudLayout, font, "Pulse Card", new Vector2(-24f, 22f), "脉冲",
+                out pulseStatus, out pulseTitle, out pulseSegments);
         }
 
-        private static void BuildSkillCard(Transform parent, Font font, string name, Vector2 position, string key,
-            string label, out Text status, out Text count, out Image[] segments)
+        private static void BuildSkillCard(Transform parent, Font font, string name, Vector2 position, string label,
+            out Text status, out Text title, out Image[] segments)
         {
             status = null;
-            count = null;
             segments = new Image[0];
 
             Image card = HudSkin.Box(parent, name, null, HudSkin.Charcoal);
-            UseRect(card.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 0f), position, new Vector2(214f, 74f));
+            UseRect(card.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 0f), position, new Vector2(160f, 58f));
 
-            Image keyFace = HudSkin.Box(card.transform, "Key", HudSkin.KeyCap(), new Color(0.16f, 0.175f, 0.20f, 1f));
-            UseRect(keyFace.rectTransform, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(34f, 0f), new Vector2(42f, 42f));
-
-            Text letter = HudSkin.Label(keyFace.transform, "Letter", font, 22, HudSkin.Cream, TextAnchor.MiddleCenter);
-            UseRect(letter.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(42f, 42f));
-            letter.fontStyle = FontStyle.Bold;
-            letter.text = key;
-
-            Text title = HudSkin.Label(card.transform, "Title", font, 16, HudSkin.Cream);
-            UseRect(title.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(64f, -9f), new Vector2(120f, 22f));
+            title = HudSkin.Label(card.transform, "Title", font, 16, HudSkin.Cream);
+            UseRect(title.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -7f), new Vector2(120f, 22f));
             title.text = label;
 
             status = HudSkin.Label(card.transform, "Status", font, 14, HudSkin.Amber);
-            UseRect(status.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(64f, -34f), new Vector2(70f, 20f));
+            UseRect(status.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -30f), new Vector2(70f, 20f));
             status.text = "就绪";
 
-            count = status;
             if (name != "Pulse Card")
                 return;
 
             segments = new Image[6];
             for (int i = 0; i < segments.Length; i++)
             {
-                Image segment = HudSkin.Box(count.transform.parent, "Energy " + (i + 1), null, HudSkin.Track);
+                Image segment = HudSkin.Box(card.transform, "Energy " + (i + 1), null, HudSkin.Track);
                 UseRect(segment.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(124f + i * 15f, -32f), new Vector2(10f, 8f));
+                    new Vector2(75f + i * 12f, -32f), new Vector2(10f, 8f));
                 segments[i] = segment;
             }
         }
 
-        /// <summary>旧 HUD 的文字和圆形技能键全部下线，只保留结果页、Boss 条和新布局。</summary>
+        /// <summary>电芯槽的未充能颜色。</summary>
         private static readonly Color SegmentOff = new Color(0.22f, 0.24f, 0.27f, 1f);
 
-        /// <summary>场景里的操作提示条。默认关闭：跑图时不弹提示。</summary>
-        private static readonly bool SceneHintsEnabled = false;
-
-        /// <summary>Boss / 飞行提示沿用原面板，换成同一套炭灰切角样式并挪到顶部中央。</summary>
+        /// <summary>在顶部中央布置守卫血条、战斗倒计时和飞行状态。</summary>
         private void StyleEncounterPanel()
         {
             if (encounterPanel == null)
@@ -437,7 +431,7 @@ namespace RiftRail
             rect.anchorMax = new Vector2(0.5f, 1f);
             rect.pivot = new Vector2(0.5f, 1f);
             rect.anchoredPosition = new Vector2(0f, -96f);
-            rect.sizeDelta = new Vector2(430f, 54f);
+            rect.sizeDelta = new Vector2(500f, 54f);
 
             var background = encounterPanel.GetComponent<Image>();
             if (background != null)
@@ -457,7 +451,7 @@ namespace RiftRail
                 labelRect.anchorMax = new Vector2(0.5f, 1f);
                 labelRect.pivot = new Vector2(0.5f, 1f);
                 labelRect.anchoredPosition = new Vector2(0f, -6f);
-                labelRect.sizeDelta = new Vector2(410f, 26f);
+                labelRect.sizeDelta = new Vector2(478f, 26f);
             }
 
             if (healthBar != null)
@@ -472,6 +466,29 @@ namespace RiftRail
 
             if (healthFill != null)
                 healthFill.GetComponent<Image>().color = HudSkin.Amber;
+
+            if (healthBar != null)
+            {
+                counterFill = HudSkin.Box(healthBar.transform, "Counter Damage", null, HudSkin.Cyan);
+                counterFill.rectTransform.offsetMin = counterFill.rectTransform.offsetMax = Vector2.zero;
+                counterFill.gameObject.SetActive(false);
+                counterLabel = HudSkin.Label(healthBar.transform, "Counter Label", chineseFont, 14, HudSkin.Cyan, TextAnchor.MiddleLeft);
+                UseRect(counterLabel.rectTransform, new Vector2(1f, 0.5f), new Vector2(0f, 0.5f), new Vector2(7f, 0f), new Vector2(76f, 22f));
+                counterLabel.gameObject.SetActive(false);
+            }
+
+            var clock = HudSkin.Box(encounterPanel.transform, "Boss Timer", null, HudSkin.Charcoal);
+            Vector2 topRight = new Vector2(1f, 1f);
+            Vector2 topLeft = new Vector2(0f, 1f);
+            Vector2 topCenter = new Vector2(0.5f, 1f);
+            UseRect(clock.rectTransform, topRight, topLeft, new Vector2(8f, 0f), new Vector2(104f, 54f));
+            var caption = HudSkin.Label(clock.transform, "Timer Caption", chineseFont, 12, HudSkin.Cream, TextAnchor.MiddleCenter);
+            caption.text = "剩余时间";
+            UseRect(caption.rectTransform, topCenter, topCenter, new Vector2(0f, -4f), new Vector2(96f, 15f));
+            encounterTimer = HudSkin.Label(clock.transform, "Fight Countdown", chineseFont, 26, HudSkin.Cream, TextAnchor.MiddleCenter);
+            UseRect(encounterTimer.rectTransform, topCenter, topCenter, new Vector2(0f, -20f), new Vector2(96f, 30f));
+            encounterClock = clock.gameObject;
+            encounterClock.SetActive(false);
         }
 
         /// <summary>菜单切换用的一层黑幕，放在画布最上层，淡入 → 切状态 → 淡出。</summary>
@@ -500,6 +517,18 @@ namespace RiftRail
             {
                 if (runner != null)
                     runner.Restart();
+            });
+        }
+
+        private void RetryFromMenu()
+        {
+            BeginTransition(() =>
+            {
+                if (runner == null)
+                    return;
+
+                runner.Restart();
+                runner.ForceStart();
             });
         }
 
@@ -608,131 +637,23 @@ namespace RiftRail
         }
 
         /// <summary>按当前路段/绳侧选一条提示，贴在障碍正上方的空白处。</summary>
-        private void UpdateHintPill()
-        {
-            if (hintPill == null)
-                return;
-
-            string key = null;
-            string label = null;
-            float worldX = float.NaN;
-            float worldY = 2.4f;
-
-            bool gameplay = runner != null && runner.Phase == RunnerController.RunPhase.Running
-                && encounter != null && !encounter.Incoming
-                && (encounter.State == RailBossEncounter.EncounterState.Waiting
-                    || encounter.State == RailBossEncounter.EncounterState.Resumed);
-
-            if (gameplay && runner.IsOnRope)
-            {
-                if (runner.RopeUnderBlend > 0.5f)
-                {
-                    key = "W";
-                    label = "翻回绳上";
-                    worldX = runner.TrackX + 2.2f;
-                    worldY = 2.6f;
-                }
-                else
-                {
-                    key = "S";
-                    label = "翻到绳下";
-                    worldX = runner.TrackX + 2.6f;
-                    worldY = 2.6f;
-                }
-            }
-            else if (gameplay && endlessTrack != null
-                && endlessTrack.TryGetSegmentAt(runner.TrackX, out EndlessTrack.Segment segment, out float localX))
-            {
-                float startX = runner.TrackX - localX;
-                switch (segment)
-                {
-                    case EndlessTrack.Segment.Gap:
-                    case EndlessTrack.Segment.GapPickup:
-                        if (localX > 1.5f && localX < 10.2f)
-                        {
-                            key = "空格";
-                            label = "跳过断轨";
-                            worldX = startX + 11.25f;
-                        }
-                        break;
-                    case EndlessTrack.Segment.HangingSpikes:
-                        if (localX > 3.5f && localX < 10.4f)
-                        {
-                            key = "S";
-                            label = "滑过悬刺";
-                            worldX = startX + 12f;
-                        }
-                        break;
-                    case EndlessTrack.Segment.Combo:
-                        if (localX < 5.2f)
-                        {
-                            key = "空格";
-                            label = "跳过地刺";
-                            worldX = startX + 7f;
-                        }
-                        else if (localX > 12.4f && localX < 19.5f)
-                        {
-                            key = "S";
-                            label = "滑过悬刺";
-                            worldX = startX + 17f;
-                        }
-                        break;
-                    case EndlessTrack.Segment.Rope:
-                        if (localX > 0.3f && localX < 3.6f)
-                        {
-                            key = "空格";
-                            label = "跳上绳索";
-                            worldX = startX + 3f;
-                        }
-                        break;
-                }
-            }
-
-            bool show = key != null;
-            hintPill.SetActive(show);
-            if (!show)
-            {
-                shownHintKey = null;
-                shownHintText = null;
-                return;
-            }
-
-            if (key != shownHintKey || label != shownHintText)
-            {
-                shownHintKey = key;
-                shownHintText = label;
-                hintKey.text = key;
-                hintText.text = label;
-            }
-
-            Camera view = Camera.main;
-            if (view == null || hudCanvas == null || float.IsNaN(worldX))
-                return;
-
-            Vector3 screen = view.WorldToScreenPoint(new Vector3(worldX, worldY, 0f));
-            var canvasRect = (RectTransform)hudCanvas.transform;
-            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out Vector2 local))
-                return;
-
-            float halfWidth = canvasRect.rect.width * 0.5f;
-            float halfHeight = canvasRect.rect.height * 0.5f;
-            float x = Mathf.Clamp(local.x, -halfWidth + 180f, halfWidth - 180f);
-            float y = Mathf.Clamp(local.y + 40f, -halfHeight + 140f, halfHeight - 120f);
-            hintRect.anchoredPosition = new Vector2(x, y);
-        }
-
         private void UpdateCombat()
         {
-            if (combat == null)
+            if (combat == null || pulseTitle == null)
                 return;
 
             int energy = combat.Energy;
             int cooldown = Mathf.CeilToInt(combat.WeaponCooldown * 10f);
-            if (energy == shownEnergy && cooldown == shownCooldown)
+            string skillName = combat.BurstName;
+            bool guard = combat.WindGuardActive;
+            if (energy == shownEnergy && cooldown == shownCooldown && guard == shownGuard
+                && pulseTitle.text == skillName)
                 return;
 
             shownEnergy = energy;
             shownCooldown = cooldown;
+            shownGuard = guard;
+            pulseTitle.text = skillName;
 
             bool bladeReady = cooldown == 0;
             if (bladeStatus != null)
@@ -744,8 +665,8 @@ namespace RiftRail
             bool pulseReady = energy >= RunnerCombat.EnergyCapacity;
             if (pulseStatus != null)
             {
-                pulseStatus.text = pulseReady ? "就绪" : $"{energy}/{RunnerCombat.EnergyCapacity}";
-                pulseStatus.color = pulseReady ? HudSkin.Amber : HudSkin.Cream;
+                pulseStatus.text = guard ? "护盾中" : pulseReady ? "就绪" : $"{energy}/{RunnerCombat.EnergyCapacity}";
+                pulseStatus.color = guard ? HudSkin.Cyan : pulseReady ? HudSkin.Amber : HudSkin.Cream;
             }
 
             for (int i = 0; i < pulseSegments.Length; i++)
@@ -767,36 +688,61 @@ namespace RiftRail
             bool fighting = encounter.State == RailBossEncounter.EncounterState.Boss;
             bool flying = encounter.State == RailBossEncounter.EncounterState.Flight;
 
-            // 普通跑图的提示交给场景里的提示条，这里只管 Boss / 飞行的状态。
+            // 跑图关闭浮动操作提示，守卫仍显示每招的应对动作。
             encounterPanel.SetActive(incoming || fighting || flying);
-            healthBar.SetActive(fighting);
+            var counter = encounter.LastCounterHit;
+            float counterAge = Time.unscaledTime - counter.At;
+            bool showCounter = (fighting || flying) && counter.Bonus > 0 && counterAge < 0.95f;
+            healthBar.SetActive(fighting || showCounter);
+            if (showCounter)
+            {
+                var fillRect = counterFill.rectTransform;
+                fillRect.anchorMin = new Vector2(counter.HealthAfter / (float)counter.MaxBars, 0f);
+                fillRect.anchorMax = new Vector2((counter.HealthAfter + counter.Bonus) / (float)counter.MaxBars, 1f);
+                Color tint = HudSkin.Cyan;
+                tint.a = 1f - Mathf.InverseLerp(0.62f, 0.95f, counterAge);
+                counterFill.color = counterLabel.color = tint;
+                counterLabel.text = $"反击 −{counter.Bonus}";
+                if (!fighting)
+                    healthFill.anchorMax = new Vector2(counter.HealthAfter / (float)counter.MaxBars, 1f);
+            }
+            counterFill.gameObject.SetActive(showCounter);
+            counterLabel.gameObject.SetActive(showCounter);
+            if (encounterClock.activeSelf != fighting)
+            {
+                encounterClock.SetActive(fighting);
+                ((RectTransform)encounterPanel.transform).anchoredPosition = new Vector2(fighting ? -56f : 0f, -96f);
+            }
             if (incoming)
             {
                 encounterLabel.text =
-                    $"前方向导守卫   {encounter.BossIndex + 1}/{encounter.BossCount}   /   <color=#F2B243>准备跳跃</color>";
+                    $"前方 {encounter.BossName}   {encounter.BossIndex + 1}/{encounter.BossCount}   /   <color=#F2B243>准备迎战</color>";
             }
             else if (fighting)
             {
+                int seconds = Mathf.CeilToInt(encounter.Remaining);
+                if (seconds != shownEncounterSeconds)
+                {
+                    shownEncounterSeconds = seconds;
+                    encounterTimer.text = $"{seconds / 60:00}:{seconds % 60:00}";
+                    encounterTimer.color = seconds <= 10 ? HudSkin.Amber : HudSkin.Cream;
+                }
                 healthFill.anchorMax = new Vector2(encounter.BossHealth / (float)encounter.BossMaxBars, 1f);
-                string attack = encounter.AttacksLow ? "低扫" : "高扫";
-                string action = encounter.AttacksLow ? "按 空格 跳跃" : "按 S 滑铲";
-                if (encounter.IntroActive)
-                    encounterLabel.text =
-                        $"<color=#F2B243>{attack}来袭</color>   /   {action}";
-                else if (encounter.WeakPointOpen)
-                    encounterLabel.text =
-                        "<color=#5CD9E0>弱点开启</color>   /   J  回旋刃";
-                else if (encounter.WarningRemaining > 0f)
-                    encounterLabel.text =
-                        $"<color=#F2B243>{attack}</color>   {encounter.WarningRemaining:0.0} 秒   /   {action}";
-                else
-                    encounterLabel.text =
-                        $"<color=#F2B243>{attack}</color>   /   {action}";
+                string action = encounter.AttacksLow ? "空格 跳" : "S 滚";
+                string beat = encounter.HasFollowUp ? $"  {encounter.AttackBeat + 1}/2" : string.Empty;
+                string color = encounter.AttacksLow ? "#FF9650" : "#D6A8FF";
+                string attack = $"<color={color}>{encounter.AttackName}{beat}</color>";
+                string warning = encounter.WarningRemaining > 0f ? $"  {encounter.WarningRemaining:0.0}s" : string.Empty;
+                encounterLabel.text = encounter.CounterAvailable
+                    ? $"{encounter.BossName}  /  <color=#F2B243>完美躲避 · 反击 +2</color>  /  J 或 K"
+                    : encounter.WeakPointOpen
+                    ? $"{encounter.BossName}  /  <color=#5CD9E0>弱点开启</color>  /  J 回旋刃"
+                    : $"{encounter.BossName}  /  {attack}{warning}  /  {action}";
             }
             else if (flying)
             {
                 encounterLabel.text =
-                    $"奖励飞行   {encounter.FlightScore / 30}/6   /   按住空格";
+                    $"奖励飞行   {encounter.FlightPickupsCollected}/{RailBossEncounter.FlightPickupCount}";
             }
         }
 
@@ -809,8 +755,6 @@ namespace RiftRail
             UpdateEncounter();
             UpdateStatusHud();
             UpdateScoreHud();
-            if (SceneHintsEnabled)
-                UpdateHintPill();
             int distance = runner.Distance;
 
             var phase = runner.Phase;
@@ -819,18 +763,26 @@ namespace RiftRail
             bool atResult = phase == RunnerController.RunPhase.Failed || phase == RunnerController.RunPhase.Complete;
             int best = endlessTrack != null ? endlessTrack.BestDistance : 0;
 
+            long previousBestScore = PlayerPrefs.GetInt(BestScoreKey, 0);
+            bool resultJustOpened = atResult && phase != shownPhase;
+            if (resultJustOpened && encounter != null && encounter.Score > previousBestScore)
+            {
+                PlayerPrefs.SetInt(BestScoreKey, (int)Math.Min(encounter.Score, int.MaxValue));
+                PlayerPrefs.Save();
+            }
+
             if (titleScreen != null)
             {
                 titleScreen.SetVisible(atTitle);
                 if (atTitle)
-                    titleScreen.SetBest(best);
+                    titleScreen.SetBest(best, previousBestScore);
             }
 
             if (resultScreen != null)
             {
+                if (resultJustOpened)
+                    resultScreen.SetData(runner, encounter, best, previousBestScore);
                 resultScreen.SetVisible(atResult);
-                if (atResult)
-                    resultScreen.SetData(encounter != null ? encounter.Score : 0, distance, best);
             }
 
             SetHudVisible(!atTitle && !atResult);
@@ -888,7 +840,7 @@ namespace RiftRail
             editorPreview = TitleScreen.Create(canvas, sample != null ? sample.font : null, null, null);
             editorPreview.name = "Title Screen Preview";
             MarkTransient(editorPreview.gameObject);
-            editorPreview.SetBest(PlayerPrefs.GetInt("RiftRail.Endless.BestDistance"));
+            editorPreview.SetBest(PlayerPrefs.GetInt("RiftRail.Endless.BestDistance"), PlayerPrefs.GetInt(BestScoreKey, 0));
         }
 
         private void ClearEditorPreview()

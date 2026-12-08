@@ -11,6 +11,7 @@ namespace RiftRail
 
         [Header("Movement")]
         [SerializeField, Min(0.1f)] private float runSpeed = 6f;
+        [SerializeField, Min(0.1f)] private float speedPerBoss = 0.5f;
         [SerializeField, Min(0.1f)] private float jumpSpeed = 8.5f;
         [SerializeField, Min(0.1f)] private float airJumpSpeed = 8.5f;
         [SerializeField, Min(1)] private int maxAirJumps = 1;
@@ -38,12 +39,15 @@ namespace RiftRail
         private InputAction restartAction;
         private InputAction slideAction;
         private InputAction ropeAction;
+        private InputAction flightWalkAction;
         private Vector3 startPosition;
         private float jumpDeadline;
         private int airJumpsUsed;
         private float airJumpDeadline = float.NegativeInfinity;
         private float airFlipRemaining;
-        private const float AirFlipDuration = 0.28f;
+        private float uncountedDistance;
+        private float? pausedDistance;
+        private const float AirFlipDuration = 0.40f;
         private bool sliding;
         private bool slideRequested;
         private float slideEndsAt;
@@ -53,6 +57,11 @@ namespace RiftRail
         private Vector3 standingCenter;
         private float flightRemaining;
         private float flightLandingX;
+        private const float FlightWalkLimit = 1.05f;
+        private const float FlightWalkSpeed = 2.7f;
+        private const float FlightLandingTime = 0.42f;
+        internal float FlightWalkOffset { get; private set; }
+        internal float FlightWalkVelocity { get; private set; }
         private Vector3 visualBaseScale;
         private float runCycle;
         private float landingSquash;
@@ -69,6 +78,9 @@ namespace RiftRail
         private bool ropeFlipToUnder;
         private const float RopeFlipDuration = 0.12f;
         private float invulnerableUntil;
+        private float ropeLandingUntil;
+        private float ropeLandingX;
+        private float guardUntil;
 
         public event Action<RunPhase> PhaseChanged;
 
@@ -82,6 +94,7 @@ namespace RiftRail
 
         /// <summary>离滑铲结束还剩多久（秒），没在滑铲时是 0。视觉用它提前收势。</summary>
         public float SlideTimeRemaining => sliding ? Mathf.Max(0f, slideEndsAt - Time.time) : 0f;
+        public float SlideProgress => sliding ? Mathf.Clamp01(SlideElapsed / slideDuration) : 1f;
         public bool IsOnRope => rope != null;
 
         /// <summary>是否倒挂在绳索下侧（含翻面过程中）。</summary>
@@ -102,19 +115,59 @@ namespace RiftRail
                 if (!ropeFlipActive)
                     return ropeUnder ? 1f : 0f;
 
-                float from = ropeUnder ? 1f : 0f;
-                float to = ropeFlipToUnder ? 1f : 0f;
-                return Mathf.Lerp(from, to, Mathf.SmoothStep(0f, 1f, RopeFlipProgress));
+                return RopeSideAt(RopeFlipProgress);
             }
         }
-        public float RunSpeed => runSpeed;
+
+        public float RopeVisualUnderBlend
+        {
+            get
+            {
+                if (!ropeFlipActive)
+                    return RopeUnderBlend;
+
+                float frameRemainder = Mathf.Clamp(Time.time - Time.fixedTime, 0f, Time.fixedDeltaTime);
+                return RopeSideAt(Mathf.Clamp01((ropeFlipElapsed + frameRemainder) / RopeFlipDuration));
+            }
+        }
+
+        private float RopeSideAt(float progress)
+        {
+            float eased = Mathf.SmoothStep(0f, 1f, progress);
+            return ropeFlipToUnder ? eased : 1f - eased;
+        }
+        public int SpeedTier { get; private set; }
+        public float RunSpeed => SpeedAtTier(SpeedTier);
+        public float TrackStartX => body != null ? startPosition.x : transform.position.x;
+        public float DistanceTrackOrigin => TrackStartX + uncountedDistance;
+        internal float SpeedAtTier(int tier) => runSpeed + tier * Mathf.Max(0.1f, speedPerBoss);
+        internal float SlideSpeedAtTier(int tier) => SpeedAtTier(tier) * slideSpeedMultiplier;
+
+        internal void AdvanceSpeedTier() => SpeedTier++;
+        public float VerticalSpeed => body.linearVelocity.y;
+        public float AirFlipProgress => airFlipRemaining > 0f ? 1f - airFlipRemaining / AirFlipDuration : 1f;
+        public float RopeSurfaceY => rope != null ? rope.SurfaceY : body.position.y;
         public float TrackY => body.position.y;
         public float TrackX => body.position.x;
-        public int Distance => Mathf.Max(0, Mathf.FloorToInt(TrackX - startPosition.x));
+        public int Distance => Mathf.Max(0, Mathf.FloorToInt(pausedDistance ?? (TrackX - DistanceTrackOrigin)));
+
+        internal void PauseDistance(float milestone) => pausedDistance ??= Mathf.Max(milestone, TrackX - DistanceTrackOrigin);
+
+        internal void ResumeDistance()
+        {
+            if (!pausedDistance.HasValue)
+                return;
+            uncountedDistance = TrackX - TrackStartX - pausedDistance.Value;
+            pausedDistance = null;
+        }
         public int AirJumpsRemaining => Mathf.Max(0, maxAirJumps - airJumpsUsed);
         public int Health { get; private set; }
         public int MaxHealth => maxHealth;
         public bool IsInvulnerable => Time.time < invulnerableUntil;
+        internal bool ControlsBlocked { get; set; }
+        internal bool HasWindGuard => Time.time < guardUntil;
+
+        internal void StartWindGuard(float duration) => guardUntil = Time.time + duration;
 
         private void Awake()
         {
@@ -133,6 +186,7 @@ namespace RiftRail
             restartAction = actions.FindAction("Restart", throwIfNotFound: true);
             slideAction = actions.FindAction("Slide", throwIfNotFound: true);
             ropeAction = actions.FindAction("Rope", throwIfNotFound: true);
+            flightWalkAction = actions.FindAction("FlightWalk", throwIfNotFound: true);
             ResetRun();
         }
 
@@ -158,12 +212,12 @@ namespace RiftRail
 
         private void StartRun(InputAction.CallbackContext _)
         {
-            if (Phase != RunPhase.Ready)
+            if (Phase != RunPhase.Ready || ControlsBlocked)
                 return;
 
             Phase = RunPhase.Running;
             body.isKinematic = false;
-            body.linearVelocity = Vector3.right * runSpeed;
+            body.linearVelocity = Vector3.right * RunSpeed;
             PhaseChanged?.Invoke(Phase);
             RunnerFeedback.StartRun();
         }
@@ -213,7 +267,7 @@ namespace RiftRail
 
         private void QueueJump(InputAction.CallbackContext _)
         {
-            if (Phase != RunPhase.Running || IsFlying)
+            if (Phase != RunPhase.Running || IsFlying || ControlsBlocked)
                 return;
 
             if (rope != null)
@@ -239,7 +293,7 @@ namespace RiftRail
 
         private void QueueSlide(InputAction.CallbackContext _)
         {
-            if (Phase != RunPhase.Running || IsFlying)
+            if (Phase != RunPhase.Running || IsFlying || ControlsBlocked)
                 return;
 
             if (rope != null)
@@ -265,7 +319,7 @@ namespace RiftRail
 
         private void QueueRope(InputAction.CallbackContext _)
         {
-            if (Phase != RunPhase.Running || IsFlying)
+            if (Phase != RunPhase.Running || IsFlying || ControlsBlocked)
                 return;
 
             if (rope != null)
@@ -282,12 +336,20 @@ namespace RiftRail
             ropeCatchRequestedUntil = Time.time + 0.18f;
         }
 
-        private void RestartRun(InputAction.CallbackContext _) => ResetRun();
+        private void RestartRun(InputAction.CallbackContext _)
+        {
+            if (!ControlsBlocked)
+                ResetRun();
+        }
 
         private void ResetRun()
         {
             StopBody();
+            SpeedTier = 0;
+            uncountedDistance = 0f;
+            pausedDistance = null;
             IsFlying = false;
+            FlightWalkOffset = FlightWalkVelocity = 0f;
             sliding = false;
             slideRequested = false;
             slideEndsAt = 0f;
@@ -311,6 +373,8 @@ namespace RiftRail
             Failure = string.Empty;
             Health = maxHealth;
             invulnerableUntil = 0f;
+            ropeLandingUntil = 0f;
+            guardUntil = 0f;
             runCycle = 0f;
             landingSquash = 0f;
             visuals.localScale = visualBaseScale;
@@ -350,7 +414,7 @@ namespace RiftRail
                 else
                 {
                     Vector3 slideVelocity = body.linearVelocity;
-                    slideVelocity.x = runSpeed * slideSpeedMultiplier;
+                    slideVelocity.x = RunSpeed * slideSpeedMultiplier;
                     slideVelocity.z = 0f;
                     body.linearVelocity = slideVelocity;
                     body.AddForce(Vector3.down * railGravity, ForceMode.Acceleration);
@@ -370,9 +434,16 @@ namespace RiftRail
             if (TryGrabRope())
                 return;
 
-            bool grounded = TryGetSupport(out _);
+            bool grounded = TryGetSupport(out RaycastHit support);
             if (grounded)
+            {
                 airJumpsUsed = 0;
+                if (Time.time < ropeLandingUntil && body.position.x >= ropeLandingX)
+                {
+                    ropeLandingUntil = 0f;
+                    RunnerFeedback.RopeLanded(new Vector3(body.position.x, support.point.y + 0.04f, 0f));
+                }
+            }
 
             bool wantsSlide = slideRequested && Time.time <= slideRequestDeadline;
             slideRequested = false;
@@ -380,7 +451,7 @@ namespace RiftRail
             {
                 BeginSlide();
                 Vector3 slideStart = body.linearVelocity;
-                slideStart.x = runSpeed * slideSpeedMultiplier;
+                slideStart.x = RunSpeed * slideSpeedMultiplier;
                 slideStart.z = 0f;
                 body.linearVelocity = slideStart;
                 return;
@@ -405,7 +476,7 @@ namespace RiftRail
                 RunnerFeedback.Jump();
             }
 
-            velocity.x = runSpeed;
+            velocity.x = RunSpeed;
             velocity.z = 0f;
             body.linearVelocity = velocity;
             body.AddForce(Vector3.down * railGravity, ForceMode.Acceleration);
@@ -421,6 +492,14 @@ namespace RiftRail
         {
             if (Phase != RunPhase.Running || IsFlying || Time.time < invulnerableUntil)
                 return;
+
+            if (HasWindGuard)
+            {
+                guardUntil = 0f;
+                invulnerableUntil = Time.time + hitInvulnerability;
+                RunnerEffects.Burst(transform.position, new Color(0.47f, 0.78f, 0.85f), 18, 4f);
+                return;
+            }
 
             Health = Mathf.Max(0, Health - 1);
             RunnerFeedback.Hit(transform.position, false);
@@ -439,13 +518,16 @@ namespace RiftRail
             sliding = false;
             slideRequested = false;
             rope = null;
+            ropeLandingUntil = 0f;
             ropeCatchArmedUntil = float.NegativeInfinity;
             ropeCatchRequestedUntil = float.NegativeInfinity;
             fastFallRequested = false;
             RestoreStandingShape();
             Vector3 position = body.position;
-            flightLandingX = position.x + runSpeed * duration;
+            flightLandingX = position.x + RunSpeed * duration;
             flightRemaining = duration;
+            FlightWalkOffset = FlightWalkVelocity = 0f;
+            guardUntil = 0f;
             IsFlying = true;
             runCycle = 0f;
             landingSquash = 0f;
@@ -466,15 +548,28 @@ namespace RiftRail
             {
                 body.position = new Vector3(flightLandingX, startPosition.y, 0f);
                 body.isKinematic = false;
-                body.linearVelocity = Vector3.right * runSpeed;
+                body.linearVelocity = Vector3.right * RunSpeed;
                 IsFlying = false;
+                FlightWalkOffset = FlightWalkVelocity = 0f;
                 return;
             }
 
             Vector3 position = body.position;
+            float input = flightWalkAction.ReadValue<float>();
+            float targetOffset = Mathf.Clamp(FlightWalkOffset + input * FlightWalkSpeed * step, -FlightWalkLimit, FlightWalkLimit);
+            bool landing = flightRemaining < FlightLandingTime;
+            if (landing)
+                targetOffset = 0f;
+
+            float offset = Mathf.MoveTowards(FlightWalkOffset, targetOffset, FlightWalkSpeed * step);
+            FlightWalkVelocity = (offset - FlightWalkOffset) / step;
+            FlightWalkOffset = offset;
             float vertical = jumpAction.IsPressed() ? 3f : -3f;
-            float y = Mathf.Clamp(position.y + vertical * step, 1.6f, 4f);
-            body.MovePosition(new Vector3(position.x + runSpeed * step, y, 0f));
+            float y = landing
+                ? Mathf.MoveTowards(position.y, startPosition.y, Mathf.Abs(position.y - startPosition.y) * step / (flightRemaining + step))
+                : Mathf.Clamp(position.y + vertical * step, 1.6f, 4f);
+            float deckX = flightLandingX - RunSpeed * flightRemaining;
+            body.MovePosition(new Vector3(deckX + offset, y, 0f));
         }
 
         private bool TryGrabRope()
@@ -543,12 +638,12 @@ namespace RiftRail
                 float eased = Mathf.SmoothStep(0f, 1f, t);
                 float from = ropeUnder ? rope.StandYUnder(capsule.height) : rope.StandYAbove(capsule.height);
                 float to = ropeFlipToUnder ? rope.StandYUnder(capsule.height) : rope.StandYAbove(capsule.height);
-                float flipX = body.position.x + runSpeed * step;
+                float flipX = body.position.x + RunSpeed * step;
 
                 if (!rope.ContainsX(flipX))
                 {
                     ropeFlipActive = false;
-                    LeaveRope(0f);
+                    LeaveRope(0f, atFarEnd: true);
                     return;
                 }
 
@@ -580,10 +675,10 @@ namespace RiftRail
                 return;
             }
 
-            float x = body.position.x + runSpeed * Time.fixedDeltaTime;
+            float x = body.position.x + RunSpeed * Time.fixedDeltaTime;
             if (!rope.ContainsX(x))
             {
-                LeaveRope(0f);
+                LeaveRope(0f, atFarEnd: true);
                 return;
             }
 
@@ -604,13 +699,16 @@ namespace RiftRail
             ? span.StandYUnder(capsule.height)
             : span.StandYAbove(capsule.height);
 
-        private void LeaveRope(float verticalSpeed)
+        private void LeaveRope(float verticalSpeed, bool atFarEnd = false)
         {
+            ropeLandingUntil = atFarEnd ? Time.time + 0.3f : 0f;
+            if (atFarEnd)
+                ropeLandingX = rope.EndX;
             ropeCooldownUntil = Time.time + 0.4f;
             rope = null;
             ropeUnder = false;
             ropeFlipActive = false;
-            body.linearVelocity = new Vector3(runSpeed, verticalSpeed, 0f);
+            body.linearVelocity = new Vector3(RunSpeed, verticalSpeed, 0f);
             airJumpsUsed = 0;
             airJumpDeadline = float.NegativeInfinity;
             airFlipRemaining = 0f;
@@ -687,9 +785,9 @@ namespace RiftRail
 
             if (IsFlying)
             {
-                runCycle += dt * 4f;
-                float bob = Mathf.Sin(runCycle) * 0.05f;
-                visuals.SetLocalPositionAndRotation(new Vector3(0f, bob, 0f), Quaternion.Euler(0f, 0f, -9f));
+                float targetTilt = Mathf.Abs(FlightWalkVelocity) > 0.1f ? -5f * Mathf.Sign(FlightWalkVelocity) : 0f;
+                Quaternion tilt = Quaternion.RotateTowards(visuals.localRotation, Quaternion.Euler(0f, 0f, targetTilt), 80f * dt);
+                visuals.SetLocalPositionAndRotation(Vector3.zero, tilt);
                 visuals.localScale = visualBaseScale;
                 return;
             }
@@ -711,7 +809,7 @@ namespace RiftRail
             else
                 landingSquash = Mathf.Max(0f, landingSquash - dt * 5f);
 
-            runCycle += dt * runSpeed * 2.1f;
+            runCycle += dt * RunSpeed * 2.1f;
             float bounce = Mathf.Abs(Mathf.Sin(runCycle)) * 0.035f;
             float air = Mathf.Clamp(vertical / Mathf.Max(0.01f, jumpSpeed), -1f, 1f);
             float lift = air > 0f ? air * 0.06f : 0f;

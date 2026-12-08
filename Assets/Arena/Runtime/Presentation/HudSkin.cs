@@ -4,7 +4,7 @@ using UnityEngine.UI;
 namespace RiftRail
 {
     /// <summary>
-    /// 附图 A 的 HUD 皮肤：炭灰切角面板、米白文字、琥珀强调、青色能量。
+    /// 游戏 HUD 的配色和程序化精灵。
     /// 面板/键帽/圆点/能量段都是运行时生成的精灵，不依赖美术资源。
     /// </summary>
     public static class HudSkin
@@ -21,11 +21,10 @@ namespace RiftRail
         private static Sprite panelRight;
         private static Sprite keyCap;
         private static Sprite dot;
-        private static Sprite pill;
         private static Sprite ring;
 
         /// <summary>左下/右下带 45° 切角的炭灰面板（9 宫格，切角不随拉伸变形）。</summary>
-        /// <summary>真正的 smoothstep（Mathf.SmoothStep 是在 from..to 之间插值，不是归一化）。</summary>
+        /// <summary>把 edge0 到 edge1 之间的值平滑映射到 0 到 1。</summary>
         private static float Ease(float edge0, float edge1, float x)
         {
             float t = Mathf.Clamp01((x - edge0) / Mathf.Max(0.0001f, edge1 - edge0));
@@ -155,35 +154,6 @@ namespace RiftRail
             return ring;
         }
 
-        public static Sprite Pill()
-        {
-            if (pill != null)
-                return pill;
-
-            const int w = 96;
-            const int h = 48;
-            const float radius = 20f;
-            var texture = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-            var pixels = new Color32[w * h];
-            for (int y = 0; y < h; y++)
-            {
-                for (int x = 0; x < w; x++)
-                {
-                    float dx = Mathf.Max(radius - x, x - (w - 1 - radius));
-                    float dy = Mathf.Max(radius - y, y - (h - 1 - radius));
-                    float d = Mathf.Sqrt(Mathf.Max(0f, dx) * Mathf.Max(0f, dx) + Mathf.Max(0f, dy) * Mathf.Max(0f, dy));
-                    float alpha = 1f - Ease(radius - 2f, radius + 1f, d);
-                    pixels[y * w + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(alpha * 255f));
-                }
-            }
-            texture.SetPixels32(pixels);
-            texture.Apply();
-            pill = Sprite.Create(texture, new Rect(0f, 0f, w, h), new Vector2(0.5f, 0.5f), 100f, 0,
-                SpriteMeshType.FullRect, new Vector4(24f, 24f, 24f, 24f));
-            pill.name = "Hud pill";
-            return pill;
-        }
-
         public static RectTransform Root(Transform parent, string name)
         {
             var go = new GameObject(name, typeof(RectTransform));
@@ -208,7 +178,7 @@ namespace RiftRail
             var rect = Root(parent, name);
             var image = rect.gameObject.AddComponent<Image>();
             image.sprite = sprite;
-            // 小元素（键帽 / 提示条 / 圆点）直接拉伸，不做九宫格，避免细条上出现空带。
+            // 小图标直接绘制，避免九宫格挤压细条。
             image.type = Image.Type.Simple;
             image.color = color;
             image.raycastTarget = false;

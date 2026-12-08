@@ -18,6 +18,7 @@ namespace RiftRail
         private static AudioClip start;
         private static AudioClip jump;
         private static AudioClip flip;
+        private static AudioClip ropeLanding;
         private static AudioClip blade;
         private static AudioClip pulse;
         private static AudioClip pickup;
@@ -52,6 +53,11 @@ namespace RiftRail
             start = BuildStart();
             jump = BuildJump();
             flip = BuildFlip();
+            ropeLanding = BuildClip("Rope Landing", 0.12f, t =>
+            {
+                float envelope = Mathf.Exp(-t * 38f);
+                return (Mathf.Sin(TwoPi * 260f * t) * 0.65f + Mathf.Sin(TwoPi * 780f * t) * 0.35f) * envelope;
+            });
             blade = BuildBlade();
             pulse = BuildPulse();
             pickup = BuildPickup();
@@ -70,6 +76,7 @@ namespace RiftRail
         public static void StartRun() => Play(start, 0.55f);
         public static void Jump() => Play(jump, 0.40f, 0.04f);
         public static void Flip() => Play(flip, 0.42f, 0.08f);
+        public static void RopeLanded() => Play(ropeLanding, 0.42f);
         public static void Blade() => Play(blade, 0.55f, 0.05f);
         public static void Pulse() => Play(pulse, 0.75f, 0.03f);
         public static void Pickup() => Play(pickup, 0.45f, 0.06f);

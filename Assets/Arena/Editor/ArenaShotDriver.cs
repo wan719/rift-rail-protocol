@@ -109,6 +109,8 @@ namespace RiftRail.EditorTools
                 case "slide":
                     return Slide(parts);
                 case "clip":
+                case "jumpclip":
+                case "rollclip":
                     return Clip(parts);
                 case "rope":
                     return RopeCheck(parts);
@@ -116,6 +118,20 @@ namespace RiftRail.EditorTools
                     return RopeClip(parts);
                 case "restart":
                     return RestartDuringSlide(parts);
+                case "pose":
+                    return PoseShot(parts);
+                case "clickchar":
+                    return ClickRoster(parts);
+                case "selectchar":
+                    return SelectCharacterShot(parts);
+                case "measuremodels":
+                    return MeasureModels(parts);
+                case "glbinfo":
+                    return GlbInfo();
+                case "glbportrait":
+                    return GlbPortrait(parts);
+                case "portraitshot":
+                    return PortraitShot(parts);
                 case "menustart":
                     return MenuStart(parts);
                 case "titleshot":
@@ -180,6 +196,7 @@ namespace RiftRail.EditorTools
             float targetX = parts.Length > 2 ? Parse(parts[2], 26.75f) : 26.75f;
             int width = parts.Length > 3 ? Mathf.RoundToInt(Parse(parts[3], 1672f)) : 1672;
             int height = parts.Length > 4 ? Mathf.RoundToInt(Parse(parts[4], 941f)) : 941;
+            int previewAfterBoss = parts.Length > 5 ? Mathf.Clamp(Mathf.RoundToInt(Parse(parts[5], 0f)), 0, 8) : 0;
 
             Time.timeScale = 1f;
 
@@ -197,6 +214,22 @@ namespace RiftRail.EditorTools
             resetRun?.Invoke(runner, null);
             yield return null;
             runner.ForceStart();
+
+            if (previewAfterBoss > 0)
+            {
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var encounter = UnityEngine.Object.FindFirstObjectByType<RailBossEncounter>();
+                float clearEnd = Mathf.Floor((targetX - 24f) / 24f) * 24f;
+                typeof(RailBossEncounter).GetField("lastBossClearEnd", flags).SetValue(encounter, clearEnd);
+                typeof(RailBossEncounter).GetField("nextBossX", flags).SetValue(encounter, targetX + 500f);
+                typeof(RailBossEncounter).GetProperty("PassedBosses").SetValue(encounter, previewAfterBoss);
+                MethodInfo advance = typeof(RunnerController).GetMethod("AdvanceSpeedTier", flags);
+                for (int tier = 0; tier < previewAfterBoss; tier++)
+                    advance.Invoke(runner, null);
+                float settleAt = Time.time + 1.45f;
+                while (Time.time < settleAt)
+                    yield return null;
+            }
 
             Rigidbody body = runner.GetComponent<Rigidbody>();
             float standY = 0.2f + runner.GetComponent<CapsuleCollider>().height * 0.5f;
@@ -756,6 +789,433 @@ namespace RiftRail.EditorTools
                 relative, runner.Health, runner.MaxHealth, runner.transform.position.x));
         }
 
+        /// <summary>把跑图角色强制成某个动作状态再截图：pose jump / jump_far / slide / rope / rope_under。</summary>
+        private static IEnumerator PoseShot(string[] parts)
+        {
+            if (!EditorApplication.isPlaying)
+            {
+                WriteStatus("error not playing");
+                yield break;
+            }
+
+            string state = parts.Length > 1 ? parts[1] : "jump";
+            string name = parts.Length > 2 ? parts[2] : ("pose_" + state);
+
+            var view = UnityEngine.Object.FindFirstObjectByType<ModelRunnerView>();
+            if (view == null)
+            {
+                WriteStatus("error no model view");
+                yield break;
+            }
+
+            view.DebugState = state;
+            Time.timeScale = 0f; // 定格，避免截图前角色撞死进结算界面
+            yield return WaitFrames(12);
+
+            RunnerCamera camera = UnityEngine.Object.FindFirstObjectByType<RunnerCamera>();
+            var cam = camera != null ? camera.GetComponent<Camera>() : Camera.main;
+
+            // 关掉所有 UI 画布，只留游戏画面看姿势
+            var canvases = UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None);
+            foreach (var canvas in canvases)
+                canvas.enabled = false;
+
+            if (camera != null) camera.enabled = false;
+            yield return null;
+            Capture(cam, 1280, 720, Path.GetFullPath("output/shots/" + name + ".png"));
+            if (camera != null) camera.enabled = true;
+
+            // 再来一张特写：临时相机贴近角色，方便看骨骼姿势
+            var runner = UnityEngine.Object.FindFirstObjectByType<RunnerController>();
+            if (runner != null)
+            {
+                var renderers = runner.GetComponentsInChildren<Renderer>();
+                var bounds = new Bounds(runner.transform.position, Vector3.one * 0.5f);
+                if (renderers.Length > 0)
+                {
+                    bounds = renderers[0].bounds;
+                    for (int i = 1; i < renderers.Length; i++)
+                        bounds.Encapsulate(renderers[i].bounds);
+                }
+
+                float height = Mathf.Max(0.6f, bounds.size.y);
+                Vector3 center = bounds.center;
+                Vector3 offset = new Vector3(-0.35f, 0.05f, -1f).normalized * (height * 2.4f);
+
+                var closeGo = new GameObject("Pose Closeup Camera");
+                var close = closeGo.AddComponent<Camera>();
+                close.CopyFrom(cam);
+                close.transform.position = center + offset;
+                close.transform.LookAt(center);
+                close.orthographic = false;
+                close.fieldOfView = 34f;
+                close.nearClipPlane = 0.05f;
+                Debug.Log("[PoseShot] runner bounds h=" + height.ToString("0.00") + " center=" + center);
+
+                yield return null;
+                Capture(close, 480, 640, Path.GetFullPath("output/shots/" + name + "_close.png"));
+                UnityEngine.Object.Destroy(closeGo);
+            }
+
+            foreach (var canvas in canvases)
+                if (canvas != null)
+                    canvas.enabled = true;
+
+            view.DebugState = null;
+            Time.timeScale = 1f;
+            WriteStatus("done " + name + " state=" + state + " h=" +
+                       (runner != null ? runner.GetComponentInChildren<Renderer>()?.bounds.size.y.ToString("0.00") : "-"));
+        }
+
+        /// <summary>模拟一次真正的 UI 点击（走 EventSystem），用来验证角色栏能不能点。</summary>
+        private static IEnumerator ClickRoster(string[] parts)
+        {
+            if (!EditorApplication.isPlaying)
+            {
+                WriteStatus("error not playing");
+                yield break;
+            }
+
+            string id = parts.Length > 1 ? parts[1] : "ying";
+            string name = parts.Length > 2 ? parts[2] : "click_" + id;
+
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            var title = UnityEngine.Object.FindFirstObjectByType<TitleScreen>(FindObjectsInactive.Include);
+            if (es == null || title == null)
+            {
+                WriteStatus("error es=" + (es != null) + " title=" + (title != null));
+                yield break;
+            }
+
+            Transform slot = title.transform.Find("Layout/Slot " + id);
+            if (slot == null)
+            {
+                WriteStatus("error slot missing");
+                yield break;
+            }
+
+            var pointer = new UnityEngine.EventSystems.PointerEventData(es)
+            {
+                button = UnityEngine.EventSystems.PointerEventData.InputButton.Left,
+                position = RectTransformUtility.WorldToScreenPoint(null, slot.position)
+            };
+            UnityEngine.EventSystems.ExecuteEvents.Execute(slot.gameObject, pointer,
+                UnityEngine.EventSystems.ExecuteEvents.pointerClickHandler);
+            yield return WaitFrames(30);
+
+            RunnerCamera camera = UnityEngine.Object.FindFirstObjectByType<RunnerCamera>();
+            var view = camera != null ? camera.GetComponent<Camera>() : Camera.main;
+            if (camera != null) camera.enabled = false;
+            yield return null;
+            Capture(view, 1280, 720, Path.GetFullPath("output/shots/" + name + ".png"));
+            if (camera != null) camera.enabled = true;
+
+            WriteStatus("done " + name + " clicked=" + id + " module=" + es.currentInputModule +
+                       " actions=" + (es.currentInputModule is UnityEngine.InputSystem.UI.InputSystemUIInputModule m && m.actionsAsset != null));
+        }
+
+        /// <summary>模拟点底部角色栏：切换到指定角色 → 等立绘重建 → 截图。</summary>
+        private static IEnumerator SelectCharacterShot(string[] parts)
+        {
+            if (!EditorApplication.isPlaying)
+            {
+                WriteStatus("error not playing");
+                yield break;
+            }
+
+            string id = parts.Length > 1 ? parts[1] : "lin";
+            string name = parts.Length > 2 ? parts[2] : ("char_" + id);
+            Time.timeScale = 1f;
+
+            var title = UnityEngine.Object.FindFirstObjectByType<TitleScreen>(FindObjectsInactive.Include);
+            if (title == null)
+            {
+                WriteStatus("error no title screen");
+                yield break;
+            }
+
+            MethodInfo select = typeof(TitleScreen).GetMethod("SelectCharacter", BindingFlags.Instance | BindingFlags.NonPublic);
+            select?.Invoke(title, new object[] { id });
+            yield return WaitFrames(30);
+
+            RunnerCamera camera = UnityEngine.Object.FindFirstObjectByType<RunnerCamera>();
+            var view = camera != null ? camera.GetComponent<Camera>() : Camera.main;
+            if (camera != null) camera.enabled = false;
+            yield return null;
+            Capture(view, 1280, 720, Path.GetFullPath("output/shots/" + name + ".png"));
+            if (camera != null) camera.enabled = true;
+
+            WriteStatus("done " + name + " id=" + id);
+        }
+
+        /// <summary>给三个角色量一次尺寸，输出「缩放倍数 + 脚底偏移」，供运行时按表挂模型。</summary>
+        private static IEnumerator MeasureModels(string[] parts)
+        {
+            var report = new System.Text.StringBuilder();
+            var stage = new Vector3(6000f, 0f, 0f);
+            var files = parts.Length > 1
+                ? new System.Collections.Generic.List<string>(parts).GetRange(1, parts.Length - 1)
+                : new System.Collections.Generic.List<string> { "warrior.glb", "assassin.glb", "knight.glb" };
+            foreach (string file in files)
+            {
+                string id = file;
+                string path = "Assets/Arena/Content/Resources/Characters/" + file;
+                var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (prefab == null)
+                {
+                    report.Append(id).Append("=missing ");
+                    continue;
+                }
+
+                var clips = new System.Collections.Generic.List<AnimationClip>();
+                foreach (var asset in UnityEditor.AssetDatabase.LoadAllAssetsAtPath(path))
+                    if (asset is AnimationClip c && !c.name.StartsWith("__preview"))
+                        clips.Add(c);
+
+                var go = UnityEngine.Object.Instantiate(prefab, stage, Quaternion.identity);
+                go.SetActive(true);
+                foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+                    r.enabled = true;
+
+                yield return null;
+                yield return null;
+
+                var rs = go.GetComponentsInChildren<Renderer>();
+                if (rs.Length == 0)
+                {
+                    report.Append(id).Append("=norenderer ");
+                    UnityEngine.Object.Destroy(go);
+                    continue;
+                }
+
+                var b = rs[0].bounds;
+                for (int i = 1; i < rs.Length; i++)
+                    b.Encapsulate(rs[i].bounds);
+
+                float h = Mathf.Max(0.0001f, b.size.y);
+                float scale = 1.75f / h;
+                float foot = (b.min.y - stage.y) * scale;
+                report.Append(id).Append(":clips=").Append(clips.Count)
+                      .Append(" h=").Append(h.ToString("0.0000"))
+                      .Append(" scale=").Append(scale.ToString("0.000"))
+                      .Append(" foot=").Append(foot.ToString("0.000")).Append(' ');
+                UnityEngine.Object.Destroy(go);
+                yield return null;
+            }
+
+            WriteStatus(report.ToString());
+        }
+
+        private static IEnumerator GlbInfo()
+        {
+            var asset = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Arena/Content/Resources/Characters/warrior.glb");
+            var res = Resources.Load<GameObject>("Characters/warrior");
+            var all = Resources.LoadAll("Characters");
+            var names = new System.Text.StringBuilder();
+            foreach (var o in all)
+                names.Append(o.name).Append("(").Append(o.GetType().Name).Append(") ");
+            WriteStatus("glb asset=" + (asset != null) + " res=" + (res != null) + " all=" + all.Length + " [" + names + "]");
+            yield break;
+        }
+
+        /// <summary>把导入的 glTF 角色渲染成透明 PNG：加载模型 → 采样一帧待机动画 → 正交相机拍一张。</summary>
+        private static IEnumerator GlbPortrait(string[] parts)
+        {
+            string name = parts.Length > 1 ? parts[1] : "glb_portrait";
+            string file = parts.Length > 2 ? parts[2] : "bare_ninja.glb";
+            float angle = parts.Length > 3 ? float.Parse(parts[3], CultureInfo.InvariantCulture) : -30f;
+            int clipIndex = parts.Length > 4 ? int.Parse(parts[4], CultureInfo.InvariantCulture) : 0;
+            bool relaxArms = parts.Length > 5 && parts[5] == "1";
+            string modelPath = "Assets/Arena/Content/Characters/" + file;
+
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
+            if (prefab == null)
+            {
+                WriteStatus("error model not found");
+                yield break;
+            }
+
+            var clips = new System.Collections.Generic.List<AnimationClip>();
+            foreach (UnityEngine.Object asset in UnityEditor.AssetDatabase.LoadAllAssetsAtPath(modelPath))
+            {
+                if (asset is AnimationClip clip && !clip.name.StartsWith("__preview"))
+                    clips.Add(clip);
+            }
+
+            // 挪到很远的地方拍，避免把场景里的赛道和跑者一起拍进来。
+            var stage = new Vector3(6000f, 0f, 0f);
+            var root = new GameObject("GLB Portrait");
+            root.transform.position = stage;
+            var instance = UnityEngine.Object.Instantiate(prefab, root.transform);
+            instance.transform.localPosition = Vector3.zero;
+            instance.transform.localRotation = Quaternion.Euler(0f, angle, 0f);
+
+            int relaxed = 0;
+            if (clips.Count > 0)
+            {
+                AnimationClip clip = clips[Mathf.Clamp(clipIndex, 0, clips.Count - 1)];
+                clip.SampleAnimation(instance, clip.length * 0.5f);
+            }
+            else if (relaxArms)
+            {
+                // 没有动画的模型多半是 T-pose，把大臂往下掰一点，拍出来才像站着。
+                foreach (Transform bone in instance.GetComponentsInChildren<Transform>(true))
+                {
+                    string n = bone.name.ToLowerInvariant();
+                    if (!n.Contains("arm") && !n.Contains("shoulder"))
+                        continue;
+                    if (n.Contains("fore") || n.Contains("hand") || n.Contains("finger"))
+                        continue;
+                    bool left = n.Contains("_l") || n.Contains("left") || n.EndsWith("l");
+                    bone.localRotation *= Quaternion.Euler(0f, 0f, left ? 58f : -58f);
+                    relaxed++;
+                }
+            }
+
+            yield return null;
+
+            var renderers = instance.GetComponentsInChildren<Renderer>();
+            bool first = true;
+            var bounds = new Bounds(Vector3.zero, Vector3.one);
+            foreach (Renderer part in renderers)
+            {
+                if (!part.enabled)
+                    continue;
+                if (first) { bounds = part.bounds; first = false; }
+                else bounds.Encapsulate(part.bounds);
+            }
+
+            if (!first)
+            {
+                // 不同来源的模型单位差很多，统一缩放到 1.8 米高再取景。
+                float raw = Mathf.Max(0.01f, bounds.size.y);
+                if (raw < 1.0f || raw > 4.0f)
+                {
+                    float factor = 1.8f / raw;
+                    instance.transform.localScale *= factor;
+                    yield return null;
+                    first = true;
+                    foreach (Renderer part in renderers)
+                    {
+                        if (!part.enabled) continue;
+                        if (first) { bounds = part.bounds; first = false; }
+                        else bounds.Encapsulate(part.bounds);
+                    }
+                }
+
+                // 只在舞台上做居中，别把模型挪回原点。
+                instance.transform.position -= new Vector3(bounds.center.x - stage.x, bounds.min.y, bounds.center.z - stage.z);
+            }
+            yield return null;
+
+            first = true;
+            foreach (Renderer part in renderers)
+            {
+                if (!part.enabled) continue;
+                if (first) { bounds = part.bounds; first = false; }
+                else bounds.Encapsulate(part.bounds);
+            }
+
+            float height = Mathf.Max(0.5f, bounds.size.y);
+            var cameraGo = new GameObject("GLB Portrait Camera");
+            var view = cameraGo.AddComponent<Camera>();
+            view.orthographic = true;
+            view.orthographicSize = height * 0.62f;
+            view.clearFlags = CameraClearFlags.SolidColor;
+            view.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            view.cullingMask = ~0;
+            view.transform.position = new Vector3(stage.x, height * 0.52f, stage.z - 6f);
+            view.transform.rotation = Quaternion.identity;
+            view.nearClipPlane = 0.1f;
+            view.farClipPlane = 40f;
+            view.allowHDR = false;
+            view.allowMSAA = false;
+
+            var target = new RenderTexture(640, 800, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
+            target.Create();
+            view.targetTexture = target;
+            view.Render();
+
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = target;
+            var texture = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false);
+            texture.ReadPixels(new Rect(0f, 0f, target.width, target.height), 0, 0);
+            texture.Apply();
+            RenderTexture.active = previous;
+
+            string relative = "output/shots/" + name + ".png";
+            string absolute = Path.GetFullPath(relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(absolute));
+            File.WriteAllBytes(absolute, texture.EncodeToPNG());
+
+            UnityEngine.Object.Destroy(texture);
+            target.Release();
+            view.targetTexture = null;
+            UnityEngine.Object.Destroy(target);
+            UnityEngine.Object.Destroy(view.gameObject);
+            UnityEngine.Object.Destroy(root);
+
+            var names = new System.Text.StringBuilder();
+            foreach (AnimationClip clip in clips)
+                names.Append(clip.name).Append("(").Append(clip.length.ToString("0.0")).Append(") ");
+            var partList = new System.Text.StringBuilder();
+            foreach (Renderer part in renderers)
+                partList.Append(part.name).Append("[").Append(part.bounds.size.x.ToString("0.0")).Append("x")
+                    .Append(part.bounds.size.y.ToString("0.0")).Append("] ");
+            var bones = new System.Text.StringBuilder();
+            foreach (Transform bone in instance.GetComponentsInChildren<Transform>(true))
+            {
+                if (bones.Length > 400) break;
+                bones.Append(bone.name).Append('|');
+            }
+            WriteStatus("done " + relative + " clips=" + clips.Count + " relaxed=" + relaxed + " [" + names + "] height=" + height.ToString("0.00") + " parts=" + partList + " bones=" + bones);
+        }
+
+        /// <summary>把菜单立绘渲染成透明 PNG，供界面稿排版使用。</summary>
+        private static IEnumerator PortraitShot(string[] parts)
+        {
+            if (!EditorApplication.isPlaying)
+            {
+                WriteStatus("error not playing");
+                yield break;
+            }
+
+            string name = parts.Length > 1 ? parts[1] : "portrait";
+            float angle = -90f;
+            if (parts.Length > 2)
+                float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out angle);
+
+            Time.timeScale = 1f;
+
+            RunnerController runner = UnityEngine.Object.FindFirstObjectByType<RunnerController>();
+            if (runner == null)
+            {
+                WriteStatus("error missing runner");
+                yield break;
+            }
+
+            MethodInfo reset = typeof(RunnerController).GetMethod("ResetRun", BindingFlags.Instance | BindingFlags.NonPublic);
+            reset?.Invoke(runner, null);
+            yield return WaitFrames(14);
+
+            ShowcaseStage stage = UnityEngine.Object.FindFirstObjectByType<ShowcaseStage>();
+            if (stage == null)
+            {
+                WriteStatus("error missing stage");
+                yield break;
+            }
+
+            stage.SetSpin(angle);
+            yield return WaitFrames(4);
+
+            string relative = "output/shots/" + name + ".png";
+            string absolute = Path.GetFullPath(relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(absolute));
+            stage.SavePortrait(absolute);
+
+            WriteStatus("done " + relative + " angle=" + angle);
+        }
+
         /// <summary>模拟点「开始奔跑」：走按钮的 Begin→淡入→开跑，中途和结束后各抓一帧。</summary>
         private static IEnumerator MenuStart(string[] parts)
         {
@@ -1011,6 +1471,8 @@ namespace RiftRail.EditorTools
             }
 
             string name = parts.Length > 1 ? parts[1] : "ropeclip";
+            bool close = parts.Length > 2 && parts[2] == "close";
+            bool walkOntoRope = parts.Length > 3 && parts[3] == "walk";
             Time.timeScale = 1f;
             BeginInput();
 
@@ -1042,11 +1504,15 @@ namespace RiftRail.EditorTools
             Directory.CreateDirectory(directory);
             Time.captureFramerate = 60;
 
-            bool jumped = false;
+            bool jumped = walkOntoRope;
             bool flippedDown = false;
             bool flippedUp = false;
             int pendingRelease = -1;
             Key pendingKey = Key.None;
+            int firstContact = -1;
+            int downContact = -1;
+            int upContact = -1;
+            int leave = -1;
             int frames = 340;
 
             for (int i = 0; i < frames; i++)
@@ -1059,7 +1525,7 @@ namespace RiftRail.EditorTools
                     pendingKey = Key.None;
                 }
 
-                if (!jumped && x >= 72.6f)
+                if (!jumped && x >= 75.2f)
                 {
                     Tap(Key.Space, true);
                     jumped = true;
@@ -1067,7 +1533,7 @@ namespace RiftRail.EditorTools
                     pendingRelease = i + 1;
                 }
 
-                if (!flippedDown && runner.IsOnRope && x >= 80.4f)
+                if (!flippedDown && runner.IsOnRope && x >= 81f)
                 {
                     Tap(Key.S, true);
                     flippedDown = true;
@@ -1075,7 +1541,7 @@ namespace RiftRail.EditorTools
                     pendingRelease = i + 1;
                 }
 
-                if (!flippedUp && runner.IsUnderRope && x >= 86.4f && runner.RopeFlipProgress <= 0f)
+                if (!flippedUp && runner.IsUnderRope && x >= 85.2f && runner.RopeFlipProgress <= 0f)
                 {
                     Tap(Key.W, true);
                     flippedUp = true;
@@ -1087,7 +1553,21 @@ namespace RiftRail.EditorTools
                 yield return null;
                 while (Time.frameCount == frame)
                     yield return null;
-                Capture(view, 1280, 720, Path.Combine(directory, "frame-" + i.ToString("0000") + ".png"));
+                if (firstContact < 0 && runner.IsOnRope)
+                    firstContact = i;
+                if (downContact < 0 && runner.IsUnderRope)
+                    downContact = i;
+                if (upContact < 0 && downContact >= 0 && runner.IsOnRope && !runner.IsUnderRope)
+                    upContact = i;
+                if (leave < 0 && upContact >= 0 && !runner.IsOnRope)
+                    leave = i;
+                Capture(view, close ? 960 : 1280, close ? 540 : 720,
+                    Path.Combine(directory, "frame-" + i.ToString("0000") + ".png"));
+                if (close && leave >= 0 && i == leave + 20)
+                {
+                    frames = i + 1;
+                    break;
+                }
             }
 
             Tap(Key.S, false);
@@ -1095,7 +1575,8 @@ namespace RiftRail.EditorTools
             EndInput();
             Time.captureFramerate = 0;
             Time.timeScale = 0f;
-            WriteStatus("done ropeclip " + frames + " frames");
+            WriteStatus(leave < 0 ? $"error ropeclip {name}: top={firstContact} down={downContact} up={upContact} leave={leave}" :
+                $"done ropeclip {name} frames={frames} top={firstContact} down={downContact} up={upContact} leave={leave}");
         }
 
         /// <summary>按 60 帧/秒抓一段帧序列（存 output/frames），交给 ffmpeg 合成正常速度的短片。</summary>
@@ -1107,12 +1588,15 @@ namespace RiftRail.EditorTools
                 yield break;
             }
 
+            bool doubleJump = parts[0] == "jumpclip";
+            bool groundRoll = parts[0] == "rollclip";
+            bool usesInput = doubleJump || groundRoll;
             string name = parts.Length > 1 ? parts[1] : "clip";
-            float startX = parts.Length > 2 ? Parse(parts[2], 14f) : 14f;
-            int frames = parts.Length > 3 ? Mathf.RoundToInt(Parse(parts[3], 150f)) : 150;
+            float startX = parts.Length > 2 ? Parse(parts[2], 14f) : usesInput ? 3f : 14f;
+            int frames = parts.Length > 3 ? Mathf.RoundToInt(Parse(parts[3], 150f)) : usesInput ? 65 : 150;
             int slideFrame = parts.Length > 4 ? Mathf.RoundToInt(Parse(parts[4], 40f)) : 40;
-            const int width = 1280;
-            const int height = 720;
+            int width = usesInput ? 960 : 1280;
+            int height = usesInput ? 540 : 720;
 
             Time.timeScale = 1f;
             RunnerController runner = UnityEngine.Object.FindFirstObjectByType<RunnerController>();
@@ -1145,21 +1629,52 @@ namespace RiftRail.EditorTools
             Directory.CreateDirectory(directory);
             MethodInfo beginSlide = typeof(RunnerController).GetMethod("BeginSlide", BindingFlags.Instance | BindingFlags.NonPublic);
 
+            if (usesInput)
+                BeginInput();
             Time.captureFramerate = 60;
-            for (int i = 0; i < frames; i++)
+            bool sawAction = false;
+            try
             {
-                if (i == slideFrame)
-                    beginSlide?.Invoke(runner, null);
-                int frame = Time.frameCount;
-                yield return null;
-                while (Time.frameCount == frame)
-                    yield return null;
-                Capture(view, width, height, Path.Combine(directory, "frame-" + i.ToString("0000") + ".png"));
-            }
-            Time.captureFramerate = 0;
-            Time.timeScale = 0f;
+                for (int i = 0; i < frames; i++)
+                {
+                    if (doubleJump)
+                    {
+                        if (i == 6 || i == 19)
+                            Tap(Key.Space, true);
+                        else if (i == 8 || i == 21)
+                            Tap(Key.Space, false);
+                    }
+                    else if (groundRoll)
+                    {
+                        if (i == 6)
+                            Tap(Key.S, true);
+                        else if (i == 8)
+                            Tap(Key.S, false);
+                    }
+                    else if (i == slideFrame)
+                    {
+                        beginSlide?.Invoke(runner, null);
+                    }
 
-            WriteStatus("done clip " + frames + " frames of " + name);
+                    int frame = Time.frameCount;
+                    yield return null;
+                    while (Time.frameCount == frame)
+                        yield return null;
+                    sawAction |= doubleJump ? runner.AirFlipProgress < 1f : runner.IsSliding;
+                    Capture(view, width, height, Path.Combine(directory, "frame-" + i.ToString("0000") + ".png"));
+                }
+            }
+            finally
+            {
+                if (usesInput)
+                    EndInput();
+                Time.captureFramerate = 0;
+                Time.timeScale = 0f;
+            }
+
+            WriteStatus(usesInput && !sawAction
+                ? "error input did not trigger the roll"
+                : "done clip " + frames + " frames of " + name);
         }
 
         private static float ReadLookAhead(RunnerCamera camera)

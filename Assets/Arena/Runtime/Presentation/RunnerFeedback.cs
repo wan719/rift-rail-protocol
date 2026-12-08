@@ -31,6 +31,12 @@ namespace RiftRail
             Shake(0.055f, 0.10f);
         }
 
+        public static void RopeLanded(Vector3 position)
+        {
+            RunnerAudio.RopeLanded();
+            RunnerEffects.Burst(position, Cyan, 12, 2.6f, 0.075f);
+        }
+
         public static void Blade()
         {
             RunnerAudio.Blade();
